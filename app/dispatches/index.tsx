@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { goBackOr } from '../../lib/navigation-back';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Spacing, Radius, Shadows, AppColors } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
@@ -133,10 +134,9 @@ export default function DispatchList() {
         <View style={styles.dispatchInfo}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Text style={styles.dispatchTitle}>Dispatch #{item.id}</Text>
-            <View style={[styles.statusBadge, { 
-              backgroundColor: getStatusColor(item.status) + '12',
-            }]}>
-              <Text style={[styles.statusText, { color: getStatusColor(item.status) }]}>{item.status}</Text>
+            <View style={[styles.statusBadge, { borderColor: Colors.cardBorder }]}>
+              <View style={[styles.statusDot, { backgroundColor: getStatusColor(item.status) }]} />
+              <Text style={[styles.statusText, { color: Colors.textSecondary }]}>{item.status}</Text>
             </View>
           </View>
           <Text style={styles.agencyText}>{item.sender_agency?.name || 'Unknown Agency'}</Text>
@@ -170,7 +170,7 @@ export default function DispatchList() {
       
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => goBackOr(router, '/')}>
           <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Dispatches</Text>
@@ -200,7 +200,7 @@ export default function DispatchList() {
             onPress={() => createMutation.mutate()}
             disabled={createMutation.isPending}
           >
-            <Text style={[styles.createBtnText, { color: '#FFFFFF' }]}>Create First Dispatch</Text>
+            <Text style={[styles.createBtnText, { color: Colors.primaryText }]}>Create First Dispatch</Text>
           </TouchableOpacity>
         </View>
       ) : (
@@ -223,9 +223,9 @@ export default function DispatchList() {
         activeOpacity={0.85}
       >
         {createMutation.isPending ? (
-          <ActivityIndicator color="#FFFFFF" />
+          <ActivityIndicator color={Colors.primaryText} />
         ) : (
-          <Ionicons name="add" size={28} color="#FFFFFF" />
+          <Ionicons name="add" size={28} color={Colors.primaryText} />
         )}
       </TouchableOpacity>
 
@@ -274,7 +274,7 @@ export default function DispatchList() {
               disabled={dispatchIdInput.trim() === '' || loadDispatchMutation.isPending}
             >
               {loadDispatchMutation.isPending ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
+                <ActivityIndicator color={Colors.primaryText} size="small" />
               ) : (
                 <Text style={styles.modalLoadBtnText}>Load Dispatch</Text>
               )}
@@ -335,10 +335,11 @@ function makeStyles(Colors: AppColors) {
   modalCard: {
     width: '100%',
     backgroundColor: Colors.card,
-    borderRadius: Radius.md,
+    borderRadius: Radius.card,
     padding: 24,
     alignItems: 'center',
-    ...Shadows.elevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
   },
   modalIconWrap: { width: 52, height: 52, borderRadius: 999, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
   modalTitle: { fontSize: 18, fontWeight: '800', color: Colors.textPrimary },
@@ -367,7 +368,7 @@ function makeStyles(Colors: AppColors) {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalLoadBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  modalLoadBtnText: { color: Colors.primaryText, fontSize: 15, fontWeight: '700' },
   modalDividerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, width: '100%', marginTop: 16 },
   modalDividerLine: { flex: 1, height: 1, backgroundColor: Colors.cardBorder },
   modalDividerText: { fontSize: 11, fontWeight: '700', color: Colors.textMuted, textTransform: 'uppercase' },
@@ -400,17 +401,18 @@ function makeStyles(Colors: AppColors) {
   dispatchCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
-    borderRadius: Radius.sm,
-    marginBottom: 10,
-    backgroundColor: Colors.card,
-    ...Shadows.subtle,
+    padding: 14,
+    borderRadius: Radius.lg,
+    marginBottom: 8,
+    backgroundColor: Colors.elevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
   },
   dispatchIconWrap: {
-    width: 48,
-    height: 48,
-    borderRadius: Radius.sm,
-    backgroundColor: Colors.elevated,
+    width: 44,
+    height: 44,
+    borderRadius: Radius.lg,
+    backgroundColor: Colors.card,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 14,
@@ -418,9 +420,19 @@ function makeStyles(Colors: AppColors) {
   dispatchInfo: { flex: 1 },
   dispatchTitle: { fontSize: 16, fontWeight: '700', color: Colors.textPrimary },
   statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 999,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    backgroundColor: Colors.card,
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
   statusText: {
     fontSize: 10,

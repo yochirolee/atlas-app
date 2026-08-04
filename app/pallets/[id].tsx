@@ -15,6 +15,7 @@ import {
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import { goBackOr } from '../../lib/navigation-back';
 import { BlurView } from 'expo-blur';
 import { Spacing, Radius, Shadows, AppColors } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
@@ -157,7 +158,7 @@ export default function PalletScanner() {
         <View style={styles.permWrap}>
             <Text style={{color: Colors.textPrimary, fontSize: 18, fontWeight: '700'}}>Camera Access Required</Text>
             <TouchableOpacity onPress={requestPermission} style={styles.permBtn}>
-                <Text style={{color: '#FFFFFF', fontWeight: '800'}}>Allow Camera</Text>
+                <Text style={styles.permBtnText}>Allow Camera</Text>
             </TouchableOpacity>
         </View>
       );
@@ -230,7 +231,7 @@ export default function PalletScanner() {
       <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
         <BlurView intensity={60} tint="dark" style={styles.topBarBlur}>
            <View style={styles.topBarRow}>
-                <TouchableOpacity style={styles.iconBtn} onPress={() => router.back()}>
+                <TouchableOpacity style={styles.iconBtn} onPress={() => goBackOr(router, '/pallets')}>
                     <Ionicons name="close" size={24} color="#fff" />
                 </TouchableOpacity>
                 <View style={styles.topBarCenter}>
@@ -343,6 +344,7 @@ function makeStyles(Colors: AppColors) {
   flashOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: '#fff', zIndex: 30 },
   permWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.bg, gap: 16 },
   permBtn: { backgroundColor: Colors.primary, paddingHorizontal: 30, paddingVertical: 15, borderRadius: 999 },
+  permBtnText: { color: Colors.primaryText, fontWeight: '800' },
 
   statusBanner: { 
     position: 'absolute', 

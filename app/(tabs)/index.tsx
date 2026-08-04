@@ -2,13 +2,15 @@ import React from "react";
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { Spacing, Radius, AppColors } from "../../constants/theme";
+import { Spacing, Radius, Shadows, AppColors } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
+import { useTabBarScrollPadding } from "../../hooks/useTabBarInsets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function Dashboard() {
    const router = useRouter();
    const insets = useSafeAreaInsets();
+   const scrollBottomPadding = useTabBarScrollPadding(24);
    const { Colors } = useTheme();
    const styles = makeStyles(Colors);
 
@@ -18,7 +20,7 @@ export default function Dashboard() {
          <View style={styles.header}>
             <View style={styles.headerLeft}>
                <View style={styles.logoWrap}>
-                  <Ionicons name="cube" size={18} color={Colors.primary} />
+                  <Ionicons name="cube" size={18} color={Colors.textPrimary} />
                </View>
                <View>
                   <Text style={styles.headerTitle}>ATLAS</Text>
@@ -37,7 +39,7 @@ export default function Dashboard() {
             </View>
          </View>
 
-         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 110 }}>
+         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: scrollBottomPadding }}>
             {/* ── Quick Actions ── */}
             <View style={styles.mainActions}>
                <TouchableOpacity
@@ -58,7 +60,7 @@ export default function Dashboard() {
                   activeOpacity={0.8}
                >
                   <View style={[styles.actionIcon, { backgroundColor: Colors.cyanDim }]}>
-                     <Ionicons name="paper-plane-outline" size={22} color={Colors.primary} />
+                     <Ionicons name="paper-plane-outline" size={22} color={Colors.cyan} />
                   </View>
                   <Text style={styles.actionLabel}>Dispatch</Text>
                   <Text style={styles.actionSub}>Create & Scan</Text>
@@ -76,11 +78,11 @@ export default function Dashboard() {
                      <Ionicons name="car-outline" size={26} color={Colors.green} />
                   </View>
                   <View style={{ flex: 1 }}>
-                     <Text style={styles.actionLabel}>Delivery Mode</Text>
+                     <Text style={styles.actionLabel}>Entregas</Text>
                      <Text style={styles.actionSub}>Local Scanning & Proof</Text>
                   </View>
                   <View style={styles.deliveryChevron}>
-                     <Ionicons name="chevron-forward" size={16} color={Colors.primary} />
+                     <Ionicons name="chevron-forward" size={16} color={Colors.textSecondary} />
                   </View>
                </TouchableOpacity>
             </View>
@@ -88,7 +90,7 @@ export default function Dashboard() {
 
          {/* ── FAB ── */}
          <TouchableOpacity style={styles.fab} onPress={() => router.push("/scan" as any)}>
-            <Ionicons name="scan-outline" size={24} color="#FFFFFF" />
+            <Ionicons name="scan-outline" size={24} color={Colors.primaryText} />
          </TouchableOpacity>
       </View>
    );
@@ -141,12 +143,12 @@ function makeStyles(C: AppColors) {
       },
       pillActive: { backgroundColor: C.primary, borderColor: C.primary },
       pillText: { color: C.textSecondary, fontSize: 13, fontWeight: "600" },
-      pillTextActive: { color: "#FFFFFF", fontWeight: "700" },
+      pillTextActive: { color: C.primaryText, fontWeight: "700" },
       chartCard: {
          marginHorizontal: Spacing.md,
          marginTop: 24,
          backgroundColor: C.card,
-         borderRadius: Radius.md,
+         borderRadius: Radius.card,
          padding: 20,
          borderWidth: 1,
          borderColor: C.cardBorder,
@@ -214,22 +216,20 @@ function makeStyles(C: AppColors) {
          right: 24,
          width: 56,
          height: 56,
-         borderRadius: 999,
+         borderRadius: Radius.pill,
          backgroundColor: C.primary,
          alignItems: "center",
          justifyContent: "center",
-         shadowColor: C.primary,
-         shadowOffset: { width: 0, height: 4 },
-         shadowOpacity: 0.5,
-         shadowRadius: 12,
-         elevation: 8,
+         borderWidth: 1,
+         borderColor: C.cardBorder,
+         ...Shadows.elevated,
          zIndex: 999,
       },
       mainActions: { flexDirection: "row", gap: 12, paddingHorizontal: Spacing.md, marginTop: 20 },
       actionCard: {
          backgroundColor: C.card,
          padding: 18,
-         borderRadius: Radius.md,
+         borderRadius: Radius.card,
          borderWidth: 1,
          borderColor: C.cardBorder,
          overflow: "hidden",
@@ -241,15 +241,15 @@ function makeStyles(C: AppColors) {
          gap: 16,
          backgroundColor: C.card,
          padding: 18,
-         borderRadius: Radius.md,
+         borderRadius: Radius.card,
          borderWidth: 1,
          borderColor: C.cardBorder,
       },
       deliveryChevron: {
          width: 32,
          height: 32,
-         borderRadius: 999,
-         backgroundColor: C.cyanDim,
+         borderRadius: Radius.pill,
+         backgroundColor: C.elevated,
          alignItems: "center",
          justifyContent: "center",
       },

@@ -8,9 +8,11 @@ import { useEffect } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '../lib/query-client';
 import { useAppStore } from '../stores/app-store';
+import { DarkColors, LightColors } from '../constants/theme';
 import { registerBackgroundSync } from '../services/delivery-sync';
 import { initDeliveryListeners } from '../services/delivery-listeners';
 import { StatusBar } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
 
 // Keep the splash screen visible while we fetch resources or wait for navigation.
@@ -53,6 +55,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 
 export default function RootLayout() {
   const isDarkMode = useAppStore((state) => state.isDarkMode);
+  const statusBarBg = isDarkMode ? DarkColors.bg : LightColors.bg;
 
   useEffect(() => {
     registerBackgroundSync();
@@ -62,13 +65,15 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthGuard>
-        <StatusBar
-          barStyle={isDarkMode ? 'light-content' : 'dark-content'}
-          backgroundColor={isDarkMode ? '#0D0F14' : '#F0F4FF'}
-        />
-        <Slot />
-      </AuthGuard>
+      <SafeAreaProvider>
+        <AuthGuard>
+          <StatusBar
+            barStyle={isDarkMode ? 'light-content' : 'dark-content'}
+            backgroundColor={statusBarBg}
+          />
+          <Slot />
+        </AuthGuard>
+      </SafeAreaProvider>
     </QueryClientProvider>
   );
 }

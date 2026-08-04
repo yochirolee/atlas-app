@@ -1,101 +1,137 @@
 /**
- * ATLAS Design System — Dual Theme
- * DarkColors: dark navy theme (default)
- * LightColors: clean light blue-gray theme
+ * Luma Design System — shadcn base-luma parity (OKLCH → hex)
+ * Visual reference: neutral dark bg, elevated cards, white primary CTA, soft radii.
+ *
+ * Web token          → Mobile field
+ * --background       → bg
+ * --card             → card / surface
+ * --border           → cardBorder
+ * --primary          → primary (white btn dark / black btn light)
+ * --primary-fg       → primaryText
+ * --secondary        → elevated / chipBg
+ * --muted-fg         → textMuted
+ * --foreground       → textPrimary
+ * --destructive      → red
+ * --success          → green
+ * --warning          → amber
+ * --info             → cyan
+ * --management       → purple
+ * --input            → input
+ * --popover          → popover
  */
 
-// ─── Dark Theme ──────────────────────────────────────────────────────────────
+// ─── Dark Theme (.dark) ──────────────────────────────────────────────────────
 export const DarkColors = {
-  // Core surfaces (layered dark)
-  bg: '#0D0F14',
-  surface: '#161920',
-  card: '#1E2230',
-  cardBorder: '#2A2F42',
-  elevated: '#252B3B',
+  // Core surfaces
+  bg: '#0A0A0A',
+  surface: '#171717',
+  card: '#171717',
+  cardBorder: 'rgba(255,255,255,0.10)',
+  elevated: '#262626',
+  popover: '#171717',
+  input: 'rgba(255,255,255,0.15)',
 
-  // Primary brand — vivid blue CTA
-  primary: '#2563EB',
-  primaryText: '#FFFFFF',
+  // Primary — inverted in dark (light button on dark bg). Use primaryText for labels/icons ON primary.
+  primary: '#FAFAFA',
+  primaryText: '#171717',
+  secondary: '#262626',
+  secondaryText: '#FAFAFA',
 
   // Interactive states
-  chipBg: '#252B3B',
-  hoverGray: '#2A2F42',
-  hoverLight: '#1E2230',
+  chipBg: '#262626',
+  hoverGray: '#262626',
+  hoverLight: '#171717',
 
   // Semantic status colors
-  green: '#22C55E',
-  greenDim: 'rgba(34,197,94,0.15)',
-  amber: '#F59E0B',
-  amberDim: 'rgba(245,158,11,0.15)',
-  red: '#EF4444',
-  redDim: 'rgba(239,68,68,0.15)',
-  purple: '#8B5CF6',
-  purpleDim: 'rgba(139,92,246,0.15)',
+  green: '#00A63E',
+  greenDim: 'rgba(0,166,62,0.15)',
+  amber: '#FD9A00',
+  amberDim: 'rgba(253,154,0,0.15)',
+  red: '#FF6467',
+  redDim: 'rgba(255,100,103,0.15)',
+  purple: '#C27AFF',
+  purpleDim: 'rgba(194,122,255,0.15)',
 
   // Text hierarchy
-  textPrimary: '#FFFFFF',
-  textSecondary: '#A0A8C0',
-  textMuted: '#5A6380',
+  textPrimary: '#FAFAFA',
+  textSecondary: '#D4D4D4',
+  textMuted: '#A3A3A3',
 
   // Tab bar
-  tabBar: '#161920',
-  tabBarBorder: '#2A2F42',
+  tabBar: '#0A0A0A',
+  tabBarBorder: 'rgba(255,255,255,0.10)',
 
-  // Shadows
-  shadowColor: 'rgba(0,0,0,0.40)',
+  // Shadows — Luma is mostly flat; borders do the layering
+  shadowColor: 'rgba(0,0,0,0.25)',
 
-  // Legacy aliases
-  cyan: '#2563EB',
-  cyanLight: '#3B7FFF',
-  cyanDim: 'rgba(37,99,235,0.12)',
-  cyanBorder: 'rgba(37,99,235,0.25)',
+  // Switch (shadcn Luma: inverted thumb when ON)
+  switchTrackOff: '#262626',
+  switchTrackOn: '#FAFAFA',
+  switchThumbOff: '#FAFAFA',
+  switchThumbOn: '#171717',
+
+  // Legacy aliases (info blue)
+  cyan: '#51A2FF',
+  cyanLight: '#7AB8FF',
+  cyanDim: 'rgba(81,162,255,0.12)',
+  cyanBorder: 'rgba(81,162,255,0.25)',
 };
 
-// ─── Light Theme ─────────────────────────────────────────────────────────────
+// ─── Light Theme (:root) ─────────────────────────────────────────────────────
 export const LightColors = {
   // Core surfaces
-  bg: '#F0F4FF',
-  surface: '#FFFFFF',
+  bg: '#FFFFFF',
+  surface: '#F5F5F5',
   card: '#FFFFFF',
-  cardBorder: '#E2E8F0',
-  elevated: '#F8FAFC',
+  cardBorder: '#E5E5E5',
+  elevated: '#F5F5F5',
+  popover: '#FFFFFF',
+  input: '#E5E5E5',
 
-  // Primary brand — same vivid blue
-  primary: '#2563EB',
-  primaryText: '#FFFFFF',
+  // Primary — near-black neutral
+  primary: '#171717',
+  primaryText: '#FAFAFA',
+  secondary: '#F5F5F5',
+  secondaryText: '#171717',
 
   // Interactive states
-  chipBg: '#EEF2FF',
-  hoverGray: '#E2E8F0',
-  hoverLight: '#F8FAFC',
+  chipBg: '#F5F5F5',
+  hoverGray: '#F5F5F5',
+  hoverLight: '#FFFFFF',
 
   // Semantic status colors
-  green: '#16A34A',
-  greenDim: 'rgba(22,163,74,0.10)',
-  amber: '#D97706',
-  amberDim: 'rgba(217,119,6,0.10)',
-  red: '#DC2626',
-  redDim: 'rgba(220,38,38,0.10)',
-  purple: '#7C3AED',
-  purpleDim: 'rgba(124,58,237,0.10)',
+  green: '#008236',
+  greenDim: 'rgba(0,130,54,0.12)',
+  amber: '#E17100',
+  amberDim: 'rgba(225,113,0,0.12)',
+  red: '#E7000B',
+  redDim: 'rgba(231,0,11,0.12)',
+  purple: '#8200DB',
+  purpleDim: 'rgba(130,0,219,0.12)',
 
   // Text hierarchy
-  textPrimary: '#0F172A',
-  textSecondary: '#475569',
-  textMuted: '#94A3B8',
+  textPrimary: '#0A0A0A',
+  textSecondary: '#525252',
+  textMuted: '#737373',
 
   // Tab bar
   tabBar: '#FFFFFF',
-  tabBarBorder: '#E2E8F0',
+  tabBarBorder: '#E5E5E5',
 
   // Shadows
-  shadowColor: 'rgba(0,0,0,0.08)',
+  shadowColor: 'rgba(0,0,0,0.06)',
 
-  // Legacy aliases
-  cyan: '#2563EB',
-  cyanLight: '#3B7FFF',
-  cyanDim: 'rgba(37,99,235,0.08)',
-  cyanBorder: 'rgba(37,99,235,0.20)',
+  // Switch
+  switchTrackOff: '#E5E5E5',
+  switchTrackOn: '#171717',
+  switchThumbOff: '#FFFFFF',
+  switchThumbOn: '#FAFAFA',
+
+  // Legacy aliases (info blue)
+  cyan: '#1447E6',
+  cyanLight: '#3B6FF0',
+  cyanDim: 'rgba(20,71,230,0.08)',
+  cyanBorder: 'rgba(20,71,230,0.20)',
 };
 
 // Default static export for files that haven't migrated to useTheme() yet
@@ -115,10 +151,17 @@ export const Spacing = {
   xxl: 48,
 };
 
+/** Luma radii — base 10px + scaled 2xl/3xl/4xl from globals.css */
 export const Radius = {
-  sm: 8,
-  md: 12,
-  lg: 16,
+  sm: 6,
+  md: 8,
+  lg: 10,
+  xl: 14,
+  '2xl': 18,
+  '3xl': 22,
+  '4xl': 26,
+  /** Default for cards/panels (reference uses soft large corners) */
+  card: 18,
   pill: 999,
   full: 9999,
 };
@@ -126,24 +169,24 @@ export const Radius = {
 export const Shadows = {
   card: {
     shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 16,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
   },
   elevated: {
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.16,
+    shadowOpacity: 0.06,
     shadowRadius: 8,
-    elevation: 4,
+    elevation: 2,
   },
   subtle: {
     shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 2,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    elevation: 0,
   },
 };
 

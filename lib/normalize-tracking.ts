@@ -1,16 +1,16 @@
 import { TrackingResponse, TrackingParcel } from '../data/types';
 import { getDeliveryCoordinates } from './tracking-events';
-
-function dedupeUrls(urls: string[]): string[] {
-  return [...new Set(urls.filter(Boolean))];
-}
+import { dedupePhotoUrls } from './photo-dedupe';
 
 function extractPhotoUrls(source: any): string[] {
   const direct = (source?.photos ?? []).map((p: any) => (typeof p === 'string' ? p : p?.url)).filter(Boolean);
+  const fromStop = (source?.delivery_stop?.photos ?? source?.stop?.photos ?? []).map((p: any) =>
+    typeof p === 'string' ? p : p?.url,
+  ).filter(Boolean);
   const fromEvents = (source?.events ?? []).flatMap((event: any) =>
     (event?.photos ?? []).map((p: any) => (typeof p === 'string' ? p : p?.url)).filter(Boolean),
   );
-  return dedupeUrls([...direct, ...fromEvents]);
+  return dedupePhotoUrls([...direct, ...fromStop, ...fromEvents]);
 }
 
 function normalizeParcel(raw: any): TrackingParcel {
@@ -50,6 +50,7 @@ export function normalizeTrackingResponse(raw: any): TrackingResponse {
       province: province ?? '',
       status: raw.status,
       weight: raw.weight != null ? String(raw.weight) : '',
+      order: raw.order,
       parcels: [normalizeParcel(raw)],
     };
   }
@@ -64,6 +65,7 @@ export function normalizeTrackingResponse(raw: any): TrackingResponse {
       city: city ?? raw.city ?? '',
       province: province ?? raw.province ?? '',
       weight: raw.weight != null ? String(raw.weight) : raw.weight,
+      order: raw.order,
       parcels: raw.parcels.map(normalizeParcel),
     };
   }

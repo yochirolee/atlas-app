@@ -161,7 +161,7 @@ function makeStyles(Colors: AppColors) {
     opacity: 0.5,
   },
   buttonText: {
-    color: '#FFFFFF',
+    color: Colors.primaryText,
     fontSize: 16,
     fontWeight: '600',
   },

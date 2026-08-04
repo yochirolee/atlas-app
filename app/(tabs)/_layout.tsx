@@ -1,6 +1,8 @@
 import { Tabs, useRootNavigationState } from 'expo-router';
+import { Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../hooks/useTheme';
+import { useTabBarInsets } from '../../hooks/useTabBarInsets';
 
 export const unstable_settings = {
   initialRouteName: 'index',
@@ -9,6 +11,7 @@ export const unstable_settings = {
 export default function TabLayout() {
   const rootNavigationState = useRootNavigationState();
   const { Colors } = useTheme();
+  const { bottomInset, tabBarHeight } = useTabBarInsets();
 
   if (!rootNavigationState?.key) return null;
 
@@ -23,8 +26,11 @@ export default function TabLayout() {
           borderTopColor: Colors.tabBarBorder,
           borderTopWidth: 1,
           paddingTop: 8,
+          paddingBottom: bottomInset,
+          height: tabBarHeight,
           elevation: 0,
           shadowOpacity: 0,
+          ...(Platform.OS === 'android' ? { marginBottom: 0 } : {}),
         },
         tabBarLabelStyle: {
           fontSize: 11,

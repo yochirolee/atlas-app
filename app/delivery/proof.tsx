@@ -12,29 +12,110 @@ import {
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { BlurView } from 'expo-blur';
+import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
-import { WebView } from 'react-native-webview';
 import { Radius, AppColors } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createStopWithPhotos } from '../../services/delivery-db';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { prepareDeliveryPhoto } from '../../lib/prepare-delivery-photo';
+import { requestDeliverySync } from '../../services/delivery-sync';
+import NetInfo from '@react-native-community/netinfo';
+import { isNetworkOnline } from '../../lib/is-network-online';
+import { invalidateLocalParcelQueries } from '../../hooks/useParcels';
+import { packageKeys } from '../../hooks/useTracking';
+import { localDeliveryKeys } from '../../hooks/useLocalDelivery';
+
+const LOCATION_TIMEOUT_ONLINE_MS = 4_000;
+
+type Coords = Location.LocationObject['coords'];
+
+function parseParcelIds(raw: string | undefined): number[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is number => typeof id === 'number' && Number.isFinite(id));
+  } catch {
+    return [];
+  }
+}
+
+async function checkOnline(): Promise<boolean> {
+  const state = await NetInfo.fetch();
+  return isNetworkOnline(state);
+}
+
+async function getLastKnownCoords(): Promise<Coords | null> {
+  const lastKnown = await Location.getLastKnownPositionAsync();
+  return lastKnown?.coords ?? null;
+}
+
+/** Background GPS — never blocks UI for long; skips fix offline. */
+async function resolveDeliveryLocationBackground(): Promise<Coords | null> {
+  const { status } = await Location.requestForegroundPermissionsAsync();
+  if (status !== 'granted') return null;
+
+  const cached = await getLastKnownCoords();
+  if (cached) return cached;
+
+  const online = await checkOnline();
+  if (!online) return null;
+
+  try {
+    const loc = await Promise.race([
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+      new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('Location timeout')), LOCATION_TIMEOUT_ONLINE_MS);
+      }),
+    ]);
+    return loc.coords;
+  } catch {
+    return null;
+  }
+}
+
+/** On save: use cached coords only when offline — no network/GPS wait. */
+async function resolveDeliveryLocationForSave(existing: Coords | null): Promise<Coords | null> {
+  if (existing) return existing;
+
+  const { status } = await Location.requestForegroundPermissionsAsync();
+  if (status !== 'granted') return null;
+
+  const cached = await getLastKnownCoords();
+  if (cached) return cached;
+
+  const online = await checkOnline();
+  if (!online) return null;
+
+  try {
+    const loc = await Promise.race([
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Lowest }),
+      new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('Location timeout')), LOCATION_TIMEOUT_ONLINE_MS);
+      }),
+    ]);
+    return loc.coords;
+  } catch {
+    return null;
+  }
+}
 
 export default function Proof() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const { Colors } = useTheme();
   const styles = makeStyles(Colors);
   const { ids } = useLocalSearchParams<{ ids: string }>();
-  const parcelIds = ids ? JSON.parse(ids) as number[] : [];
+  const parcelIds = parseParcelIds(ids);
   
   const DRAFT_KEY = `proof_draft_${parcelIds.sort().join('_')}`;
 
   const [photos, setPhotos] = useState<string[]>([]);
   const [location, setLocation] = useState<Location.LocationObject['coords'] | null>(null);
-  const [isLocating, setIsLocating] = useState(false);
   const [isTakingPhoto, setIsTakingPhoto] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [showCamera, setShowCamera] = useState(true);
@@ -44,9 +125,11 @@ export default function Proof() {
   const takingPhotoRef = useRef(false);
   const savingRef = useRef(false);
 
-  // Load draft on mount
+  // Capture GPS in background — transparent to the courier
   useEffect(() => {
-    const loadDraft = async () => {
+    let cancelled = false;
+
+    const init = async () => {
       try {
         const draft = await AsyncStorage.getItem(DRAFT_KEY);
         if (draft) {
@@ -58,8 +141,17 @@ export default function Proof() {
       } catch (e) {
         console.error('Error loading draft:', e);
       }
+
+      if (cancelled) return;
+
+      const coords = await resolveDeliveryLocationBackground();
+      if (!cancelled && coords) setLocation(coords);
     };
-    loadDraft();
+
+    init();
+    return () => {
+      cancelled = true;
+    };
   }, [DRAFT_KEY]);
 
   // Save draft when data changes
@@ -77,33 +169,8 @@ export default function Proof() {
   }, [photos, location, DRAFT_KEY]);
 
   useEffect(() => {
-    // Only get location automatically if we don't have a draft one
-    if (!location) {
-      handleGetLocation(true);
-    }
-  }, []);
-
-  useEffect(() => {
     if (showCamera) setCameraReady(false);
   }, [showCamera]);
-
-  const handleGetLocation = async (silent = false) => {
-    setIsLocating(true);
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        if (!silent) alert('Location permission is required');
-        return;
-      }
-      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      setLocation(loc.coords);
-      if (!silent) await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    } catch (e) {
-      if (!silent) alert('Error getting location');
-    } finally {
-      setIsLocating(false);
-    }
-  };
 
   const handleTakePhoto = async () => {
     if (!cameraRef.current || takingPhotoRef.current || !cameraReady) return;
@@ -111,10 +178,11 @@ export default function Proof() {
     setIsTakingPhoto(true);
     try {
       const pic = await cameraRef.current.takePictureAsync({
-        quality: 0.5,
+        quality: 0.65,
       });
       if (pic?.uri) {
-        setPhotos((prev) => (prev.includes(pic.uri) ? prev : [...prev, pic.uri]));
+        const compressedUri = await prepareDeliveryPhoto(pic.uri);
+        setPhotos((prev) => (prev.includes(compressedUri) ? prev : [...prev, compressedUri]));
         setShowCamera(false);
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }
@@ -136,29 +204,47 @@ export default function Proof() {
   };
 
   const handleSave = async () => {
-    if (savingRef.current || photos.length === 0 || !location) {
-      if (photos.length === 0 || !location) {
-        alert('Please provide both photo(s) and location proof.');
+    if (savingRef.current || photos.length === 0) {
+      if (photos.length === 0) {
+        alert('Please take at least one delivery photo.');
       }
       return;
     }
     savingRef.current = true;
     setIsSaving(true);
     try {
-      await createStopWithPhotos(parcelIds, {
-        latitude: location.latitude,
-        longitude: location.longitude,
-        accuracy: location.accuracy || 0,
-      }, photos);
-      
-      // Clear draft on success
+      if (parcelIds.length === 0) {
+        alert('No packages in this stop. Scan packages first, then take proof photos.');
+        return;
+      }
+
+      const coords = await resolveDeliveryLocationForSave(location);
+
+      await createStopWithPhotos(
+        parcelIds,
+        coords
+          ? {
+              latitude: coords.latitude,
+              longitude: coords.longitude,
+              accuracy: coords.accuracy || 0,
+            }
+          : null,
+        photos,
+      );
+
       await AsyncStorage.removeItem(DRAFT_KEY);
 
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      router.dismissAll();
+      invalidateLocalParcelQueries(queryClient);
+      queryClient.invalidateQueries({ queryKey: packageKeys.all });
+      queryClient.invalidateQueries({ queryKey: localDeliveryKeys.all });
+
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(console.error);
       router.replace('/delivery');
+      requestDeliverySync(true);
     } catch (e) {
-      alert('Error saving proof');
+      console.error('[proof] save failed:', e);
+      const message = e instanceof Error ? e.message : 'Error saving proof';
+      alert(message);
     } finally {
       savingRef.current = false;
       setIsSaving(false);
@@ -248,22 +334,25 @@ export default function Proof() {
       ) : (
         <View style={styles.previewContainer}>
           <View style={[styles.topBar, { paddingTop: insets.top + 10 }]}>
-            <TouchableOpacity style={styles.backBtn} onPress={() => setShowCamera(true)}>
-              <Ionicons name="add" size={24} color="#fff" />
+            <TouchableOpacity
+              style={[styles.previewBackBtn, { backgroundColor: Colors.elevated, borderColor: Colors.cardBorder }]}
+              onPress={() => {
+                if (router.canGoBack()) router.back();
+                else router.replace('/delivery');
+              }}
+            >
+              <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
             </TouchableOpacity>
             <Text style={[styles.title, { color: Colors.textPrimary }]}>Review Stop Proof</Text>
-            <TouchableOpacity style={styles.backBtn} onPress={() => handleGetLocation(false)} disabled={isLocating}>
-              {isLocating ? (
-                <ActivityIndicator size="small" color={Colors.primary} />
-              ) : (
-                <Ionicons name="locate" size={24} color={location ? Colors.green : '#fff'} />
-              )}
-            </TouchableOpacity>
+            <View style={{ width: 44 }} />
           </View>
 
           <ScrollView
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={[styles.previewScroll, { paddingTop: insets.top + 70, paddingBottom: insets.bottom + 220 }]}
+            contentContainerStyle={[
+              styles.previewScroll,
+              { paddingTop: insets.top + 70, paddingBottom: insets.bottom + 160 },
+            ]}
           >
             <View style={styles.photoGrid}>
               {photos.map((p, i) => (
@@ -281,68 +370,45 @@ export default function Proof() {
                 </TouchableOpacity>
               )}
             </View>
-
-            <View style={styles.mapSection}>
-              <View style={styles.mapHeaderRow}>
-                <Ionicons name="location" size={18} color={Colors.primary} />
-                <Text style={[styles.mapTitle, { color: Colors.textPrimary }]}>Delivery Location</Text>
-              </View>
-              {location ? (
-                <>
-                  <View style={styles.mapContainer}>
-                    <WebView
-                      originWhitelist={['*']}
-                      scrollEnabled={false}
-                      style={styles.mapWebView}
-                      source={{ html: buildMapHtml(location.latitude, location.longitude, Colors.primary) }}
-                    />
-                  </View>
-                  <Text style={[styles.mapCoords, { color: Colors.textSecondary }]}>
-                    {location.latitude.toFixed(6)}, {location.longitude.toFixed(6)}
-                    {location.accuracy != null ? ` · ±${Math.round(location.accuracy)}m` : ''}
-                  </Text>
-                </>
-              ) : (
-                <View style={[styles.mapPlaceholder, { borderColor: Colors.cardBorder, backgroundColor: Colors.elevated }]}>
-                  <Ionicons name="locate-outline" size={28} color={Colors.textMuted} />
-                  <Text style={[styles.mapPlaceholderText, { color: Colors.textSecondary }]}>
-                    {isLocating ? 'Detecting location...' : 'Tap the locate button to capture GPS'}
-                  </Text>
-                </View>
-              )}
-            </View>
           </ScrollView>
 
-          <BlurView intensity={80} tint="light" style={[styles.bottomPanel, { paddingBottom: insets.bottom + 20 }]}>
+          <View
+            style={[
+              styles.bottomPanel,
+              {
+                backgroundColor: Colors.card,
+                borderTopColor: Colors.cardBorder,
+                paddingBottom: insets.bottom + 20,
+              },
+            ]}
+          >
             <View style={styles.infoRow}>
-               <Ionicons name="cube" size={20} color={Colors.textPrimary} />
-               <Text style={[styles.infoText, { color: Colors.textPrimary }]}>{parcelIds.length} Packages in this stop</Text>
-            </View>
-            
-            <View style={styles.infoRow}>
-               <Ionicons name="location" size={20} color={location ? Colors.green : Colors.textMuted} />
-               <Text style={[styles.infoText, { color: Colors.textPrimary }]}>
-                 {location ? 'Location captured' : isLocating ? 'Detecting location...' : 'Location required'}
-               </Text>
+              <Ionicons name="cube" size={20} color={Colors.textSecondary} />
+              <Text style={[styles.infoText, { color: Colors.textSecondary }]}>
+                {parcelIds.length} Packages in this stop
+              </Text>
             </View>
 
-            <TouchableOpacity 
-              style={[styles.saveBtn, { backgroundColor: Colors.primary }, (photos.length === 0 || !location) && { opacity: 0.5 }]} 
+            <TouchableOpacity
+              style={[
+                styles.saveBtn,
+                { backgroundColor: Colors.textPrimary },
+                photos.length === 0 && { opacity: 0.5 },
+              ]}
               onPress={handleSave}
-              disabled={isSaving || photos.length === 0 || !location}
+              disabled={isSaving || photos.length === 0}
+              activeOpacity={0.85}
             >
-              <View style={[styles.saveInner, { backgroundColor: 'transparent' }]}>
-                {isSaving ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <>
-                    <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
-                    <Text style={[styles.saveText, { color: '#FFFFFF' }]}>Complete Delivery Stop</Text>
-                  </>
-                )}
-              </View>
+              {isSaving ? (
+                <ActivityIndicator color={Colors.bg} />
+              ) : (
+                <>
+                  <Ionicons name="checkmark-circle" size={20} color={Colors.bg} />
+                  <Text style={[styles.saveText, { color: Colors.bg }]}>Complete Delivery Stop</Text>
+                </>
+              )}
             </TouchableOpacity>
-          </BlurView>
+          </View>
         </View>
       )}
     </View>
@@ -357,7 +423,7 @@ function makeStyles(Colors: AppColors) {
   permTitle: { color: '#fff', fontSize: 20, fontWeight: '800', marginTop: 8 },
   permSub: { color: 'rgba(255,255,255,0.7)', fontSize: 14, textAlign: 'center', lineHeight: 20 },
   permBtn: { marginTop: 12, backgroundColor: Colors.primary, paddingHorizontal: 24, paddingVertical: 14, borderRadius: 999 },
-  permBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  permBtnText: { color: Colors.primaryText, fontSize: 15, fontWeight: '700' },
   camera: { flex: 1 },
   cameraOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.3)' },
   cameraFrame: { width: '80%', aspectRatio: 3/4, borderWidth: 2, borderColor: 'rgba(255,255,255,0.5)', borderRadius: 20, borderStyle: 'dashed' },
@@ -370,6 +436,14 @@ function makeStyles(Colors: AppColors) {
   shutterBtn: { position: 'absolute', alignSelf: 'center', width: 80, height: 80, borderRadius: 40, borderWidth: 4, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   shutterInner: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#fff' },
   previewContainer: { flex: 1, backgroundColor: Colors.bg },
+  previewBackBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   previewScroll: { paddingHorizontal: 20 },
   photoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 20 },
   gridThumbWrap: { width: '31%', aspectRatio: 1, borderRadius: Radius.md, overflow: 'hidden' },
@@ -377,62 +451,27 @@ function makeStyles(Colors: AppColors) {
   removePhotoBtn: { position: 'absolute', top: 4, right: 4, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(239, 68, 68, 0.8)', alignItems: 'center', justifyContent: 'center' },
   addMoreBtn: { width: '31%', aspectRatio: 1, borderRadius: Radius.md, borderWidth: 1, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 4 },
   addMoreText: { fontSize: 10, fontWeight: '700' },
-  mapSection: { marginBottom: 12 },
-  mapHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
-  mapTitle: { fontSize: 15, fontWeight: '800' },
-  mapContainer: { height: 180, borderRadius: Radius.md, overflow: 'hidden', backgroundColor: '#000' },
-  mapWebView: { flex: 1, backgroundColor: '#000' },
-  mapCoords: { fontSize: 12, fontWeight: '600', marginTop: 8 },
-  mapPlaceholder: {
-    height: 180,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderStyle: 'dashed',
+  bottomPanel: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    padding: 20,
+    paddingTop: 16,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    borderTopWidth: 1,
+  },
+  infoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
+  infoText: { fontSize: 15, fontWeight: '600' },
+  saveBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: 24,
+    gap: 10,
+    paddingVertical: 16,
+    borderRadius: Radius.pill,
   },
-  mapPlaceholderText: { fontSize: 13, fontWeight: '600', textAlign: 'center' },
-  bottomPanel: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 20, borderTopLeftRadius: 30, borderTopRightRadius: 30, overflow: 'hidden' },
-  infoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
-  infoText: { color: '#fff', fontSize: 15, fontWeight: '600' },
-  saveBtn: { borderRadius: 999, overflow: 'hidden', marginTop: 10 },
-  saveInner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 16, borderRadius: 999 },
   saveText: { fontSize: 16, fontWeight: '700' },
 });
-}
-
-function buildMapHtml(latitude: number, longitude: number, markerColor: string): string {
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no" />
-  <script src="https://unpkg.com/maplibre-gl@latest/dist/maplibre-gl.js"></script>
-  <link href="https://unpkg.com/maplibre-gl@latest/dist/maplibre-gl.css" rel="stylesheet" />
-  <style>
-    body { margin: 0; padding: 0; background: #000; }
-    #map { position: absolute; top: 0; bottom: 0; width: 100%; }
-  </style>
-</head>
-<body>
-  <div id="map"></div>
-  <script>
-    const map = new maplibregl.Map({
-      container: 'map',
-      style: 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json',
-      center: [${longitude}, ${latitude}],
-      zoom: 15,
-      interactive: false,
-      attributionControl: false
-    });
-    map.on('load', () => {
-      map.resize();
-      new maplibregl.Marker({ color: '${markerColor}' })
-        .setLngLat([${longitude}, ${latitude}])
-        .addTo(map);
-    });
-  </script>
-</body>
-</html>`;
 }

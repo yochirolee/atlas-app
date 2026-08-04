@@ -33,7 +33,8 @@ export type CreateAgencyFormSchema = z.infer<typeof createAgencyFormSchema>;
 const isDev = process.env.NODE_ENV === "development";
 const config = {
    baseURL:
-      process.env.EXPO_PUBLIC_API_URL || (isDev ? "http://10.1.10.214:3000/api/v1" : "https://api.ctenvios.com/api/v1"),
+      process.env.EXPO_PUBLIC_API_URL ||
+      (isDev ? "http://10.0.0.164:3000/api/v1" : "https://api.ctenvios.com/api/v1"),
    headers: { "Content-Type": "application/json" },
 };
 console.log("API Base URL:", config.baseURL);
@@ -735,15 +736,24 @@ const api = {
       },
    },
    delivery: {
+      /** Mark DELIVERED — send photos: [] first; optional photos on retry (Option B). */
       syncStop: async (data: {
          local_id: string;
-         latitude: number | null;
-         longitude: number | null;
-         accuracy: number | null;
+         latitude: number;
+         longitude: number;
+         accuracy: number;
          photos: { url: string; public_id: string }[];
          hbls: string[];
       }) => {
          const response = await axiosInstance.post("/delivery/stops/sync", data);
+         return response.data;
+      },
+      /** Attach proof photos to existing DELIVERED events (Option A — no GPS). */
+      attachPhotos: async (data: {
+         hbls: string[];
+         photos: { url: string; public_id: string }[];
+      }) => {
+         const response = await axiosInstance.post("/delivery/stops/photos", data);
          return response.data;
       },
    },
@@ -1023,6 +1033,7 @@ const api = {
             } else if (searchIn === "receiver") {
                params.receiver = trimmed;
             } else if (searchIn === "hbl") {
+               // Backend: filters.hbl from q.hbl ?? q.q
                params.hbl = trimmed;
             }
          }

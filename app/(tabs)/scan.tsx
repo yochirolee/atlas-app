@@ -19,7 +19,7 @@ import { Spacing, Radius, Shadows } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { TrackingResponse } from "../../data/types";
-import { useParcelTracking } from "../../hooks/useTracking";
+import { useScanLookup } from "../../hooks/useTracking";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
@@ -36,7 +36,7 @@ function ScanResult({ tracking, onScanAgain }: { tracking: TrackingResponse; onS
    const styles = useStyles(Colors);
 
    const status_config: any = {
-      in_transit: { label: "In Transit", color: Colors.primary, dimColor: Colors.cardBorder, icon: "airplane" },
+      in_transit: { label: "In Transit", color: Colors.cyan, dimColor: Colors.cyanDim, icon: "airplane" },
       delivered: { label: "Delivered", color: Colors.green, dimColor: Colors.greenDim, icon: "checkmark-circle" },
    };
    const parcel = tracking.parcels[0];
@@ -79,7 +79,7 @@ function ScanResult({ tracking, onScanAgain }: { tracking: TrackingResponse; onS
                <Text style={styles.resultMetaValue}>{tracking.agency}</Text>
             </View>
             <View style={styles.resultMetaArrow}>
-               <Ionicons name="airplane" size={14} color={Colors.primary} />
+               <Ionicons name="airplane" size={14} color={Colors.cyan} />
             </View>
             <View style={[styles.resultMetaItem, { alignItems: "flex-end" }]}>
                <Text style={styles.resultMetaLabel}>DESTINATION</Text>
@@ -100,7 +100,7 @@ function ScanResult({ tracking, onScanAgain }: { tracking: TrackingResponse; onS
             <TouchableOpacity
                style={styles.resultViewBtn}
                activeOpacity={0.85}
-               onPress={() => router.push({ pathname: "/history/[id]", params: { id: parcel.hbl } })}
+               onPress={() => router.push({ pathname: "/history/[id]", params: { id: parcel.hbl, returnTo: "scan" } })}
             >
                <Text style={styles.resultViewText}>View Details</Text>
                <View style={styles.viewIconCircle}>
@@ -129,7 +129,7 @@ export default function Scan() {
    const [showManual, setShowManual] = useState(false);
    const [manualInput, setManualInput] = useState("");
 
-   const { data: trackingData, isLoading, error, isSuccess, isError } = useParcelTracking(scannedId || "");
+   const { data: trackingData, isLoading, error, isSuccess, isError } = useScanLookup(scannedId || "");
 
    const { Colors, Spacing, Radius, Shadows } = useTheme();
    const styles = useStyles(Colors);
@@ -385,10 +385,10 @@ export default function Scan() {
                      activeOpacity={0.8}
                   >
                      {isLoading ? (
-                        <ActivityIndicator color="#FFFFFF" />
+                        <ActivityIndicator color={Colors.primaryText} />
                      ) : (
                         <>
-                           <Ionicons name="search" size={20} color="#FFFFFF" />
+                           <Ionicons name="search" size={20} color={Colors.primaryText} />
                            <Text style={styles.submitText}>Track Package</Text>
                         </>
                      )}
@@ -548,7 +548,7 @@ function makeModalStyles(C: any) {
          gap: 8,
       },
       submitBtnDisabled: { opacity: 0.3 },
-      submitText: { fontSize: 16, fontWeight: "700", color: "#FFFFFF" },
+      submitText: { fontSize: 16, fontWeight: "700", color: C.primaryText },
       cancelBtn: { alignItems: "center", paddingVertical: 16 },
       cancelText: { fontSize: 14, fontWeight: "600", color: C.textSecondary },
       resultOverlay: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", zIndex: 20 },
@@ -638,14 +638,14 @@ function makeModalStyles(C: any) {
          backgroundColor: C.primary,
          ...Shadows.elevated,
       },
-      resultViewText: { fontSize: 16, fontWeight: "700", color: "#FFFFFF" },
+      resultViewText: { fontSize: 16, fontWeight: "700", color: C.primaryText },
       viewIconCircle: {
          width: 32,
          height: 32,
          borderRadius: 999,
          alignItems: "center",
          justifyContent: "center",
-         backgroundColor: "#FFFFFF",
+         backgroundColor: C.primaryText,
       },
       permWrap: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: C.bg },
       permContent: { alignItems: "center", paddingHorizontal: 40, gap: 12 },
@@ -667,7 +667,7 @@ function makeModalStyles(C: any) {
          marginTop: 8,
          backgroundColor: C.primary,
       },
-      permBtnText: { fontSize: 16, fontWeight: "700", color: "#FFFFFF" },
+      permBtnText: { fontSize: 16, fontWeight: "700", color: C.primaryText },
    });
 }
 

@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { goBackOr } from '../../lib/navigation-back';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Spacing, Radius, Shadows, AppColors } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
@@ -82,7 +83,7 @@ export default function PalletList() {
       
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => goBackOr(router, '/')}>
           <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Pallets</Text>
@@ -103,7 +104,7 @@ export default function PalletList() {
             onPress={() => createMutation.mutate()}
             disabled={createMutation.isPending}
           >
-            <Text style={[styles.createBtnText, { color: '#FFFFFF' }]}>Create First Pallet</Text>
+            <Text style={[styles.createBtnText, { color: Colors.primaryText }]}>Create First Pallet</Text>
           </TouchableOpacity>
         </View>
       ) : (
@@ -126,9 +127,9 @@ export default function PalletList() {
         activeOpacity={0.85}
       >
         {createMutation.isPending ? (
-          <ActivityIndicator color="#FFFFFF" />
+          <ActivityIndicator color={Colors.primaryText} />
         ) : (
-          <Ionicons name="add" size={28} color="#FFFFFF" />
+          <Ionicons name="add" size={28} color={Colors.primaryText} />
         )}
       </TouchableOpacity>
     </View>

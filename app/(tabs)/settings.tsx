@@ -1,20 +1,88 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Alert, Linking } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { useLogOut, useDeleteAccount } from '../../hooks/useAuth';
 import { useAppStore } from '../../stores/app-store';
 import { useTheme } from '../../hooks/useTheme';
-import { Spacing, Radius } from '../../constants/theme';
+import { Spacing, Radius, AppColors } from '../../constants/theme';
+import { LumaSwitch } from '../../components/LumaSwitch';
+import { LumaCard, LumaMenuRow, LumaDivider } from '../../components/luma-ui';
+import { clearAll, clearSynced } from '../../services/delivery-db';
+import { invalidateLocalParcelQueries } from '../../hooks/useParcels';
+import { localDeliveryKeys } from '../../hooks/useLocalDelivery';
+import * as Haptics from 'expo-haptics';
 
 export default function SettingsScreen() {
   const logoutMutation = useLogOut();
   const deleteAccountMutation = useDeleteAccount();
   const { user, isDarkMode, toggleTheme } = useAppStore();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { Colors } = useTheme();
+  const [isClearing, setIsClearing] = useState(false);
+
+  const refreshLocalCaches = (): void => {
+    invalidateLocalParcelQueries(queryClient);
+    queryClient.invalidateQueries({ queryKey: localDeliveryKeys.all });
+  };
+
+  const handleClearSynced = (): void => {
+    Alert.alert(
+      'Clear synced deliveries',
+      'Remove locally stored deliveries that were already synced to the server. Pending scans and unsynced stops are kept.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear synced',
+          style: 'destructive',
+          onPress: async () => {
+            setIsClearing(true);
+            try {
+              await clearSynced();
+              refreshLocalCaches();
+              await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              Alert.alert('Done', 'Synced deliveries cleared from this device.');
+            } catch {
+              Alert.alert('Error', 'Could not clear synced deliveries.');
+            } finally {
+              setIsClearing(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const handleResetLocalDb = (): void => {
+    Alert.alert(
+      'Reset local database',
+      'Delete all local scans, delivery stops, and proof photos on this device. Server data is not affected. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset everything',
+          style: 'destructive',
+          onPress: async () => {
+            setIsClearing(true);
+            try {
+              await clearAll();
+              refreshLocalCaches();
+              await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+              Alert.alert('Done', 'Local delivery database reset.');
+            } catch {
+              Alert.alert('Error', 'Could not reset local database.');
+            } finally {
+              setIsClearing(false);
+            }
+          },
+        },
+      ],
+    );
+  };
 
   const handleLogout = () => {
     logoutMutation.mutate();
@@ -67,91 +135,103 @@ export default function SettingsScreen() {
 
         {/* Preferences */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Preferences</Text>
-
-          {/* Theme Toggle */}
-          <View style={styles.cardItem}>
-            <View style={[styles.cardIconWrap, { backgroundColor: isDarkMode ? Colors.elevated : Colors.chipBg }]}>
-              <Ionicons
-                name={isDarkMode ? 'moon' : 'sunny'}
-                size={20}
-                color={isDarkMode ? Colors.purple : Colors.amber}
-              />
+          <LumaCard title="Preferences" subtitle="Manage your account settings and preferences.">
+            <View style={styles.prefRow}>
+              <View style={styles.prefRowText}>
+                <Text style={styles.prefLabel}>Dark mode</Text>
+                <Text style={styles.prefDescription}>
+                  {isDarkMode ? 'Dark theme enabled' : 'Light theme enabled'}
+                </Text>
+              </View>
+              <LumaSwitch value={isDarkMode} onValueChange={toggleTheme} />
             </View>
-            <View style={styles.themeTextWrap}>
-              <Text style={styles.cardItemText}>Theme</Text>
-              <Text style={styles.themeSubText}>{isDarkMode ? 'Dark' : 'Light'}</Text>
-            </View>
-            <Switch
-              value={isDarkMode}
-              onValueChange={toggleTheme}
-              trackColor={{ false: Colors.cardBorder, true: Colors.primary }}
-              thumbColor="#FFFFFF"
+            <LumaDivider />
+            <LumaMenuRow
+              icon="notifications-outline"
+              title="Notifications"
+              description="Receive alerts about deliveries"
+              onPress={() => {}}
+              nested={false}
             />
-          </View>
-
-          <TouchableOpacity style={styles.cardItem}>
-            <View style={styles.cardIconWrap}>
-              <Ionicons name="notifications" size={20} color={Colors.textPrimary} />
-            </View>
-            <Text style={styles.cardItemText}>Notifications</Text>
-            <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
-          </TouchableOpacity>
+          </LumaCard>
         </View>
 
         {/* Support & Privacy */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Support & Privacy</Text>
+          <LumaCard title="Support & Privacy" subtitle="Help and legal information.">
+            <LumaMenuRow
+              icon="shield-checkmark"
+              title="Privacy Policy"
+              description="How we handle your data"
+              onPress={handlePrivacyPolicy}
+              trailing={<Ionicons name="open-outline" size={18} color={Colors.textMuted} />}
+            />
+            <LumaMenuRow
+              icon="help-circle"
+              title="Help Center"
+              description="FAQs and contact support"
+              onPress={() => {}}
+            />
+          </LumaCard>
+        </View>
 
-          <TouchableOpacity style={styles.cardItem} onPress={handlePrivacyPolicy}>
-            <View style={styles.cardIconWrap}>
-              <Ionicons name="shield-checkmark" size={20} color={Colors.textPrimary} />
-            </View>
-            <Text style={styles.cardItemText}>Privacy Policy</Text>
-            <Ionicons name="open-outline" size={18} color={Colors.textMuted} />
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.cardItem}>
-            <View style={styles.cardIconWrap}>
-              <Ionicons name="help-circle" size={20} color={Colors.textPrimary} />
-            </View>
-            <Text style={styles.cardItemText}>Help Center</Text>
-            <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
-          </TouchableOpacity>
+        {/* Local delivery data */}
+        <View style={styles.section}>
+          <LumaCard
+            title="Local delivery data"
+            subtitle="Clears offline scans and proof on this device only. Server records stay intact."
+          >
+            <LumaMenuRow
+              icon="checkmark-done-outline"
+              title="Clear synced"
+              description="Remove completed local deliveries"
+              onPress={handleClearSynced}
+              iconBackground={Colors.amberDim}
+              iconColor={Colors.amber}
+              showChevron={false}
+              disabled={isClearing}
+            />
+            <LumaMenuRow
+              icon="refresh-outline"
+              title={isClearing ? 'Clearing…' : 'Reset local database'}
+              description="Delete all scans, stops, and photos"
+              onPress={handleResetLocalDb}
+              iconBackground={Colors.redDim}
+              iconColor={Colors.red}
+              titleColor={Colors.red}
+              showChevron={false}
+              disabled={isClearing}
+            />
+          </LumaCard>
         </View>
 
         {/* Account */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Account</Text>
-          <TouchableOpacity
-            style={[styles.cardItem, styles.logoutItem]}
-            onPress={handleLogout}
-            disabled={logoutMutation.isPending}
-          >
-            <View style={[styles.cardIconWrap, styles.logoutIconWrap]}>
-              <Ionicons name="log-out" size={20} color={Colors.red} />
-            </View>
-            <Text style={[styles.cardItemText, styles.logoutText]}>
-              {logoutMutation.isPending ? 'Logging out...' : 'Log Out'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Danger Zone */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Danger Zone</Text>
-          <TouchableOpacity
-            style={styles.cardItem}
-            onPress={handleDeleteAccount}
-            disabled={deleteAccountMutation.isPending}
-          >
-            <View style={[styles.cardIconWrap, { backgroundColor: Colors.redDim }]}>
-              <Ionicons name="trash-outline" size={20} color={Colors.red} />
-            </View>
-            <Text style={[styles.cardItemText, { color: Colors.red }]}>
-              {deleteAccountMutation.isPending ? 'Deleting...' : 'Delete Account'}
-            </Text>
-          </TouchableOpacity>
+          <LumaCard title="Account">
+            <LumaMenuRow
+              icon="log-out"
+              title={logoutMutation.isPending ? 'Logging out…' : 'Log Out'}
+              description="Sign out of this device"
+              onPress={handleLogout}
+              iconBackground={Colors.redDim}
+              iconColor={Colors.red}
+              titleColor={Colors.red}
+              showChevron={false}
+              disabled={logoutMutation.isPending}
+            />
+            <LumaDivider />
+            <LumaMenuRow
+              icon="trash-outline"
+              title={deleteAccountMutation.isPending ? 'Deleting…' : 'Delete Account'}
+              description="Permanent — cannot be undone"
+              onPress={handleDeleteAccount}
+              iconBackground={Colors.redDim}
+              iconColor={Colors.red}
+              titleColor={Colors.red}
+              showChevron={false}
+              disabled={deleteAccountMutation.isPending}
+            />
+          </LumaCard>
         </View>
 
       </ScrollView>
@@ -159,7 +239,7 @@ export default function SettingsScreen() {
   );
 }
 
-function makeStyles(Colors: any) {
+function makeStyles(Colors: AppColors) {
   return StyleSheet.create({
     container: {
       flex: 1,
@@ -184,7 +264,7 @@ function makeStyles(Colors: any) {
       padding: 20,
       marginHorizontal: Spacing.md,
       backgroundColor: Colors.card,
-      borderRadius: Radius.md,
+      borderRadius: Radius.card,
       borderWidth: 1,
       borderColor: Colors.cardBorder,
       marginTop: 8,
@@ -200,7 +280,7 @@ function makeStyles(Colors: any) {
     avatarInitial: {
       fontSize: 24,
       fontWeight: '700',
-      color: Colors.primary,
+      color: Colors.cyan,
     },
     userSummaryText: {
       flex: 1,
@@ -229,11 +309,62 @@ function makeStyles(Colors: any) {
       color: Colors.textMuted,
       marginLeft: 4,
     },
+    sectionHint: {
+      fontSize: 12,
+      color: Colors.textMuted,
+      marginBottom: 10,
+      marginLeft: 4,
+      lineHeight: 17,
+    },
+    prefsCard: {
+      backgroundColor: Colors.card,
+      borderRadius: Radius.card,
+      borderWidth: 1,
+      borderColor: Colors.cardBorder,
+      padding: 20,
+    },
+    prefsTitle: {
+      fontSize: 17,
+      fontWeight: '700',
+      color: Colors.textPrimary,
+      marginBottom: 4,
+    },
+    prefsSubtitle: {
+      fontSize: 13,
+      color: Colors.textMuted,
+      lineHeight: 18,
+      marginBottom: 16,
+    },
+    prefRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingVertical: 10,
+    },
+    prefRowText: {
+      flex: 1,
+    },
+    prefLabel: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: Colors.textPrimary,
+    },
+    prefDescription: {
+      fontSize: 13,
+      color: Colors.textMuted,
+      marginTop: 2,
+      lineHeight: 18,
+    },
+    prefDivider: {
+      height: 1,
+      backgroundColor: Colors.cardBorder,
+    },
     cardItem: {
       flexDirection: 'row',
       alignItems: 'center',
       padding: 14,
-      borderRadius: Radius.sm,
+      borderRadius: Radius.lg,
       backgroundColor: Colors.card,
       marginBottom: 8,
       borderWidth: 1,

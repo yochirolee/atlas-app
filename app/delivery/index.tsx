@@ -8,68 +8,89 @@ import {
    Dimensions,
    Animated,
    Easing,
-   FlatList,
    ActivityIndicator,
-   Image,
-   LayoutAnimation,
+   FlatList,
+   Alert,
 } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useIsFocused } from "@react-navigation/native";
 import { BlurView } from "expo-blur";
+import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
-import { Spacing, Radius, Shadows } from "../../constants/theme";
+import { Spacing, Radius, AppColors } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import * as Location from "expo-location";
+import { goBackOr } from "../../lib/navigation-back";
+import { formatStoredTimestamp } from "../../lib/parse-timestamp";
+import { isValidScannedHbl, invalidScannedHblMessage } from "../../lib/validate-hbl";
 
 import {
    addScanHbl,
-   getAllStops,
+   getOrphanedScans,
    getStopStats,
-   getOrphanedScanIds,
-   clearSynced,
-   clearAll,
+   getDeliveryQueueStats,
+   removeOrphanScan,
    type ScannedDelivery,
-   type GroupedStop,
 } from "../../services/delivery-db";
-import { syncPendingDeliveries, startSyncListener, stopSyncListener, isOnline } from "../../services/delivery-sync";
+import { runDeliverySync, subscribeSyncComplete, isOnline, requestDeliverySync } from "../../services/delivery-sync";
+import { invalidateLocalParcelQueries } from "../../hooks/useParcels";
+import { packageKeys } from "../../hooks/useTracking";
+import { localDeliveryKeys } from "../../hooks/useLocalDelivery";
+import { useQueryClient } from "@tanstack/react-query";
+import { useDeliverySyncProgress } from "../../hooks/useDeliverySyncProgress";
 
 const { width } = Dimensions.get("window");
-const SCAN_SIZE = width * 0.6;
+const SCAN_SIZE = width * 0.7;
 
 export default function Delivery() {
    const router = useRouter();
+   const queryClient = useQueryClient();
    const insets = useSafeAreaInsets();
    const isFocused = useIsFocused();
    const [permission, requestPermission] = useCameraPermissions();
-   const [locPermission, requestLocPermission] = Location.useForegroundPermissions();
-
-   const handleRequestAllPermissions = async () => {
-      await requestPermission();
-      await requestLocPermission();
-   };
    const { Colors } = useTheme();
-   const styles = useStyles(Colors);
+   const styles = makeStyles(Colors);
+
    const [torch, setTorch] = useState(false);
-   const [stops, setStops] = useState<GroupedStop[]>([]);
+   const [showList, setShowList] = useState(false);
+   const [batchScans, setBatchScans] = useState<ScannedDelivery[]>([]);
    const [stats, setStats] = useState({ total: 0, pending: 0, synced: 0, error: 0 });
+   const [queueStats, setQueueStats] = useState({ orphans: 0, pendingStops: 0, errorStops: 0 });
    const [isSyncing, setIsSyncing] = useState(false);
    const [online, setOnline] = useState(true);
-   const [lastScanned, setLastScanned] = useState<string | null>(null);
+   const [isSavingScan, setIsSavingScan] = useState(false);
+   const { statusLine, photosLine } = useDeliverySyncProgress();
 
-   // Batch state
-   const [batchIds, setBatchIds] = useState<number[]>([]);
+   const [status, setStatus] = useState<{ msg: string; type: "success" | "error" | null }>({
+      msg: "",
+      type: null,
+   });
 
-   // Scan cooldown ref
    const cooldownRef = useRef(false);
-   const cameraRef = useRef<CameraView>(null);
-
-   // Animations
+   const statusAnim = useRef(new Animated.Value(-100)).current;
+   const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
    const pulseAnim = useRef(new Animated.Value(1)).current;
    const scanY = useRef(new Animated.Value(0)).current;
    const flashAnim = useRef(new Animated.Value(0)).current;
+   const listHeight = useRef(new Animated.Value(0)).current;
+
+   const batchIds = batchScans.map((scan) => scan.id);
+
+   const showStatus = useCallback(
+      (msg: string, type: "success" | "error") => {
+         if (statusTimer.current) clearTimeout(statusTimer.current);
+         setStatus({ msg, type });
+         Animated.spring(statusAnim, { toValue: 0, useNativeDriver: true, tension: 50, friction: 7 }).start();
+         statusTimer.current = setTimeout(() => {
+            Animated.timing(statusAnim, { toValue: -100, duration: 300, useNativeDriver: true }).start(() => {
+               setStatus({ msg: "", type: null });
+            });
+         }, 2500);
+      },
+      [statusAnim],
+   );
 
    useEffect(() => {
       Animated.loop(
@@ -78,6 +99,7 @@ export default function Delivery() {
             Animated.timing(pulseAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
          ]),
       ).start();
+
       Animated.loop(
          Animated.sequence([
             Animated.timing(scanY, {
@@ -94,128 +116,195 @@ export default function Delivery() {
             }),
          ]),
       ).start();
-   }, []);
+
+      return () => {
+         if (statusTimer.current) clearTimeout(statusTimer.current);
+      };
+   }, [pulseAnim, scanY]);
 
    const refreshData = useCallback(async () => {
-      const [allStops, newStats, onlineStatus] = await Promise.all([getAllStops(), getStopStats(), isOnline()]);
-      setStops(allStops);
+      const [orphans, newStats, onlineStatus, queue] = await Promise.all([
+         getOrphanedScans(),
+         getStopStats(),
+         isOnline(),
+         getDeliveryQueueStats(),
+      ]);
+      setBatchScans(orphans);
       setStats(newStats);
       setOnline(onlineStatus);
+      setQueueStats(queue);
    }, []);
 
    useEffect(() => {
-      const init = async () => {
-         await refreshData();
-         const orphanedIds = await getOrphanedScanIds();
-         if (orphanedIds.length > 0) {
-            setBatchIds(orphanedIds);
-         }
-      };
-      init();
-      startSyncListener((result) => {
-         if (result.synced > 0) refreshData();
+      refreshData();
+   }, [refreshData]);
+
+   useEffect(() => {
+      return subscribeSyncComplete(() => {
+         queryClient.invalidateQueries({ queryKey: localDeliveryKeys.all });
+         invalidateLocalParcelQueries(queryClient);
+         refreshData();
       });
-      return () => stopSyncListener();
-   }, []);
+   }, [refreshData, queryClient]);
+
+   useEffect(() => {
+      if (isFocused) {
+         refreshData();
+         requestDeliverySync(true);
+      }
+   }, [isFocused, refreshData]);
 
    const handleBarCodeScanned = async ({ data }: { data: string }) => {
-      if (cooldownRef.current) return;
+      if (cooldownRef.current || isSavingScan || showList) return;
       cooldownRef.current = true;
+      setIsSavingScan(true);
 
-      const newId = await addScanHbl(data);
+      const hbl = data.trim();
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(console.error);
+
+      if (!isValidScannedHbl(hbl)) {
+         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(console.error);
+         showStatus(invalidScannedHblMessage(hbl), "error");
+         setIsSavingScan(false);
+         setTimeout(() => {
+            cooldownRef.current = false;
+         }, 1200);
+         return;
+      }
+
+      const newId = await addScanHbl(hbl);
 
       if (newId) {
-         setBatchIds((prev) => [...prev, newId]);
-         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-         setLastScanned(data);
-         // Flash animation
+         invalidateLocalParcelQueries(queryClient);
+         queryClient.invalidateQueries({ queryKey: packageKeys.all });
+         queryClient.invalidateQueries({ queryKey: localDeliveryKeys.all });
+         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(console.error);
+         showStatus(`Added: ${hbl}`, "success");
          Animated.sequence([
-            Animated.timing(flashAnim, { toValue: 1, duration: 100, useNativeDriver: true }),
-            Animated.timing(flashAnim, { toValue: 0, duration: 300, useNativeDriver: true }),
+            Animated.timing(flashAnim, { toValue: 0.8, duration: 100, useNativeDriver: true }),
+            Animated.timing(flashAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
          ]).start();
       } else {
-         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-         setLastScanned(`⚠ ${data} (duplicate)`);
+         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(console.error);
+         showStatus(`Already scanned: ${hbl}`, "error");
       }
 
       await refreshData();
+      setIsSavingScan(false);
 
-      // 1s cooldown between scans
       setTimeout(() => {
          cooldownRef.current = false;
-      }, 1000);
+      }, 1200);
    };
 
    const handleSync = async () => {
+      if (isSyncing) return;
       setIsSyncing(true);
       try {
-         await syncPendingDeliveries();
+         await runDeliverySync();
          await refreshData();
-         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(console.error);
+         showStatus("Sync complete", "success");
       } catch {
-         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(console.error);
+         showStatus("Sync failed", "error");
       } finally {
          setIsSyncing(false);
       }
    };
 
-   const handleClearSynced = async () => {
-      await clearSynced();
-      await refreshData();
-      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+   const toggleList = () => {
+      const toValue = showList ? 0 : 1;
+      setShowList(!showList);
+      Animated.spring(listHeight, {
+         toValue,
+         useNativeDriver: false,
+         friction: 8,
+         tension: 40,
+      }).start();
    };
 
-   const handleResetAll = async () => {
-      await clearAll();
-      await refreshData();
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+   const handleRemoveScan = (scan: ScannedDelivery): void => {
+      Alert.alert("Remove scan", `Remove ${scan.hbl} from this stop?`, [
+         { text: "Cancel", style: "cancel" },
+         {
+            text: "Remove",
+            style: "destructive",
+            onPress: async () => {
+               const removed = await removeOrphanScan(scan.id);
+               if (!removed) {
+                  await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(console.error);
+                  showStatus("Could not remove — package already has proof", "error");
+                  return;
+               }
+               invalidateLocalParcelQueries(queryClient);
+               queryClient.invalidateQueries({ queryKey: packageKeys.all });
+               queryClient.invalidateQueries({ queryKey: localDeliveryKeys.all });
+               await refreshData();
+               await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(console.error);
+               showStatus(`Removed: ${scan.hbl}`, "success");
+            },
+         },
+      ]);
    };
 
-   if (!permission || !locPermission) return <View style={styles.container} />;
+   const pendingSyncCount = stats.pending + stats.error;
+   const modeBadgeColor = online ? Colors.green : Colors.amber;
 
-   if (!permission.granted || !locPermission.granted) {
+   if (!permission) return <View style={styles.container} />;
+
+   if (!permission.granted) {
       return (
-         <View style={[styles.permWrap, { paddingTop: insets.top }]}>
-            <StatusBar barStyle="dark-content" />
-            <View style={styles.permContent}>
-               <View style={styles.permIcon}>
-                  <Ionicons name="lock-open" size={44} color={Colors.primary} />
-               </View>
-               <Text style={styles.permTitle}>Permisos Requeridos</Text>
-               <Text style={styles.permSub}>Necesitamos acceso a la Cámara y Ubicación para procesar entregas.</Text>
-               <TouchableOpacity
-                  style={[styles.permBtn, { backgroundColor: Colors.primary }]}
-                  onPress={handleRequestAllPermissions}
-               >
-                  <Text style={[styles.permBtnText, { color: "#FFFFFF" }]}>Permitir Acceso</Text>
-               </TouchableOpacity>
-            </View>
+         <View style={styles.permWrap}>
+            <Text style={styles.permTitle}>Camera Access Required</Text>
+            <Text style={styles.permSub}>
+               We need the camera to scan packages. Location is requested when you take delivery photos.
+            </Text>
+            <TouchableOpacity onPress={requestPermission} style={styles.permBtn}>
+               <Text style={styles.permBtnText}>Allow Camera</Text>
+            </TouchableOpacity>
          </View>
       );
    }
 
-   // ── Scanner view ──
    return (
       <View style={styles.container}>
          <StatusBar barStyle="light-content" translucent />
 
-         {/* Flash overlay */}
          <Animated.View pointerEvents="none" style={[styles.flashOverlay, { opacity: flashAnim }]} />
+
+         <Animated.View
+            style={[
+               styles.statusBanner,
+               {
+                  transform: [{ translateY: statusAnim }],
+                  backgroundColor: status.type === "error" ? Colors.red : Colors.green,
+                  paddingTop: insets.top + 8,
+               },
+            ]}
+         >
+            <Ionicons
+               name={status.type === "error" ? "alert-circle" : "checkmark-circle"}
+               size={20}
+               color="#fff"
+            />
+            <Text style={styles.statusText}>{status.msg}</Text>
+         </Animated.View>
 
          {isFocused && (
             <CameraView
-               ref={cameraRef}
                style={styles.camera}
                facing="back"
                enableTorch={torch}
-               onBarcodeScanned={handleBarCodeScanned}
+               onBarcodeScanned={showList ? undefined : handleBarCodeScanned}
                barcodeScannerSettings={{ barcodeTypes: ["qr", "code128", "code39", "ean13", "pdf417"] }}
             />
          )}
 
-         {/* Overlay */}
          <View style={styles.overlay}>
-            <View style={styles.overlayTop} />
+            <View style={styles.overlayTop}>
+               <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFill} />
+            </View>
             <View style={styles.overlayMiddle}>
                <View style={styles.overlaySide} />
                <Animated.View style={[styles.scanWindow, { transform: [{ scale: pulseAnim }] }]}>
@@ -224,345 +313,337 @@ export default function Delivery() {
                      { top: 0, right: 0, borderTopWidth: 4, borderRightWidth: 4, borderTopRightRadius: 16 },
                      { bottom: 0, left: 0, borderBottomWidth: 4, borderLeftWidth: 4, borderBottomLeftRadius: 16 },
                      { bottom: 0, right: 0, borderBottomWidth: 4, borderRightWidth: 4, borderBottomRightRadius: 16 },
-                  ].map((c, i) => (
-                     <View key={i} style={[styles.corner, c as any, { borderColor: "#FFFFFF" }]} />
+                  ].map((corner, index) => (
+                     <View key={index} style={[styles.corner, corner as object, { borderColor: "#FFFFFF" }]} />
                   ))}
                   <Animated.View style={[styles.scanLine, { transform: [{ translateY: scanY }] }]}>
-                     <View style={styles.scanLineInner} />
+                     <LinearGradient
+                        colors={["transparent", Colors.green + "CC", "transparent"]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={styles.scanLineInner}
+                     />
                   </Animated.View>
+
+                  {isSavingScan && (
+                     <View style={styles.scanBusyOverlay}>
+                        <ActivityIndicator color={Colors.green} size="large" />
+                     </View>
+                  )}
                </Animated.View>
                <View style={styles.overlaySide} />
             </View>
-            <View style={styles.overlayBottom} />
+            <View style={styles.overlayBottom}>
+               <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFill} />
+            </View>
          </View>
 
-         {/* Top bar */}
-         <View style={styles.topBar}>
-            <BlurView intensity={50} tint="dark" style={[styles.topBarBlur, { paddingTop: insets.top + 8 }]}>
+         <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+            <BlurView intensity={60} tint="dark" style={styles.topBarBlur}>
                <View style={styles.topBarRow}>
-                  <TouchableOpacity
-                     style={styles.iconBtn}
-                     onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-                  >
-                     <Ionicons name="arrow-back" size={20} color="#fff" />
+                  <TouchableOpacity style={styles.iconBtn} onPress={() => goBackOr(router, "/")}>
+                     <Ionicons name="close" size={24} color="#fff" />
                   </TouchableOpacity>
                   <View style={styles.topBarCenter}>
-                     <View style={[styles.modeBadge, { backgroundColor: Colors.greenDim }]}>
-                        <View style={[styles.liveDot, { backgroundColor: Colors.green }]} />
-                        <Text style={[styles.modeBadgeText, { color: Colors.green }]}>DELIVERY MODE</Text>
+                     <Text style={styles.topBarTitle}>Entregas</Text>
+                     <View style={[styles.modeBadge, { backgroundColor: modeBadgeColor }]}>
+                        <Ionicons name={online ? "cloud-upload" : "cloud-offline"} size={12} color="#fff" />
+                        <Text style={styles.modeBadgeText}>{online ? "Online" : "Offline"}</Text>
                      </View>
                   </View>
                   <TouchableOpacity
                      style={[styles.iconBtn, torch && styles.iconBtnActive]}
-                     onPress={() => setTorch((t) => !t)}
+                     onPress={() => setTorch((value) => !value)}
                   >
-                     <Ionicons name={torch ? "flash" : "flash-outline"} size={20} color={torch ? "#000000" : "#fff"} />
+                     <Ionicons name={torch ? "flash" : "flash-outline"} size={20} color={torch ? Colors.bg : "#fff"} />
                   </TouchableOpacity>
                </View>
             </BlurView>
          </View>
 
-         {/* Bottom panel */}
-         <View style={styles.bottomPanel}>
-            <BlurView intensity={60} tint="dark" style={[styles.bottomBlur, { paddingBottom: insets.bottom + 12 }]}>
-               {/* Connection status & Proof Info */}
-               <View style={styles.topInfoRow}>
-                  <View style={styles.connRow}>
-                     <View style={[styles.connDot, { backgroundColor: online ? Colors.green : Colors.red }]} />
-                     <Text style={styles.connText}>{online ? "Online" : "Offline"}</Text>
-                  </View>
-                  <View style={styles.batchCountRow}>
-                     <View
-                        style={[
-                           styles.batchCountBadge,
-                           {
-                              backgroundColor:
-                                 batchIds.length > 0 ? "rgba(255,255,255,0.15)" : "rgba(255,255,255,0.05)",
-                           },
-                        ]}
+         <View style={[styles.bottomArea, { paddingBottom: insets.bottom + 16 }]}>
+            <TouchableOpacity style={styles.statsCard} activeOpacity={0.9} onPress={toggleList}>
+               <BlurView intensity={80} tint="dark" style={styles.statsBlur}>
+                  <View style={styles.statsRow}>
+                     <View style={styles.statItem}>
+                        <Text style={styles.statVal}>{batchScans.length}</Text>
+                        <Text style={styles.statLab}>This Stop</Text>
+                     </View>
+                     <View style={styles.statDivider} />
+                     <TouchableOpacity
+                        style={styles.statItem}
+                        activeOpacity={pendingSyncCount > 0 ? 0.7 : 1}
+                        onPress={pendingSyncCount > 0 ? handleSync : undefined}
+                        disabled={pendingSyncCount === 0 || isSyncing}
                      >
-                        <Ionicons
-                           name="cube"
-                           size={14}
-                           color={batchIds.length > 0 ? "#FFFFFF" : "rgba(255,255,255,0.4)"}
-                        />
-                        <Text
-                           style={[
-                              styles.batchCountText,
-                              { color: batchIds.length > 0 ? "#FFFFFF" : "rgba(255,255,255,0.4)" },
-                           ]}
-                        >
-                           {batchIds.length} Packages scanned in this stop
-                        </Text>
-                     </View>
-                  </View>
-               </View>
-
-               {/* Stop Completion */}
-               <View style={styles.proofActionRow}>
-                  <TouchableOpacity
-                     style={[styles.confirmBtn, batchIds.length === 0 && { opacity: 0.5 }]}
-                     onPress={() =>
-                        router.push({ pathname: "/delivery/proof", params: { ids: JSON.stringify(batchIds) } })
-                     }
-                     disabled={batchIds.length === 0}
-                  >
-                     <View style={styles.confirmInner}>
-                        <Ionicons name="arrow-forward-circle" size={22} color="#fff" />
-                        <Text style={styles.confirmBtnText}>Finish Scanning & Take Proof</Text>
-                     </View>
-                  </TouchableOpacity>
-               </View>
-
-               {/* Last scanned */}
-               {lastScanned && (
-                  <View style={styles.lastScanRow}>
-                     <Ionicons name="checkmark-circle" size={16} color={Colors.green} />
-                     <Text style={[styles.lastScanText, { color: Colors.green }]} numberOfLines={1}>
-                        {lastScanned}
-                     </Text>
-                  </View>
-               )}
-
-               {/* Counter chips */}
-               <View style={styles.counterRow}>
-                  <View style={styles.counterChip}>
-                     <Text style={[styles.counterValue, { color: "#FFFFFF" }]}>{stats.total}</Text>
-                     <Text style={styles.counterLabel}>Total Stops</Text>
-                  </View>
-                  <View style={styles.counterChip}>
-                     <Text style={[styles.counterValue, { color: Colors.amber }]}>{stats.pending}</Text>
-                     <Text style={styles.counterLabel}>Pending</Text>
-                  </View>
-                  <View style={styles.counterChip}>
-                     {isSyncing ? (
-                        <ActivityIndicator size="small" color={Colors.green} />
-                     ) : (
-                        <Text style={[styles.counterValue, { color: Colors.green }]}>{stats.synced}</Text>
-                     )}
-                     <Text style={styles.counterLabel}>Synced</Text>
-                  </View>
-               </View>
-
-               {/* Sync Trigger / Retry if pending */}
-               {(stats.pending > 0 || stats.error > 0) && (
-                  <TouchableOpacity
-                     style={[styles.syncTriggerBtn, isSyncing && { opacity: 0.7 }]}
-                     onPress={handleSync}
-                     disabled={isSyncing}
-                  >
-                     {isSyncing ? (
-                        <>
-                           <ActivityIndicator size="small" color="#000" />
-                           <Text style={styles.syncTriggerBtnText}>Syncing now...</Text>
-                        </>
-                     ) : (
-                        <>
-                           <Ionicons name="refresh" size={18} color="#000" />
-                           <Text style={styles.syncTriggerBtnText}>
-                              {stats.error > 0
-                                 ? `Retry ${stats.error} Failed Stops`
-                                 : `Sync ${stats.pending} Pending Stops`}
+                        {isSyncing ? (
+                           <ActivityIndicator color="#fff" size="small" />
+                        ) : (
+                           <Text style={[styles.statVal, pendingSyncCount > 0 && { color: Colors.amber }]}>
+                              {pendingSyncCount}
                            </Text>
-                        </>
-                     )}
-                  </TouchableOpacity>
-               )}
+                        )}
+                        <Text style={styles.statLab}>
+                           {isSyncing ? "Syncing…" : pendingSyncCount > 0 ? "Tap to Sync" : "Synced"}
+                        </Text>
+                     </TouchableOpacity>
+                  </View>
+                  <View style={styles.listToggleIndicator}>
+                     <Text style={styles.listToggleLabel}>Tap to view list</Text>
+                     <Ionicons name={showList ? "chevron-down" : "chevron-up"} size={16} color="rgba(255,255,255,0.4)" />
+                  </View>
+               </BlurView>
+            </TouchableOpacity>
 
-               {/* Actions */}
-               <View style={styles.actionRow}>
-                  <TouchableOpacity style={styles.listBtn} onPress={() => router.push("/history")}>
-                     <Ionicons name="list" size={18} color="#FFFFFF" />
-                     <Text style={[styles.listBtnText, { color: "#FFFFFF" }]}>View All Delivery History</Text>
-                  </TouchableOpacity>
-               </View>
-            </BlurView>
+            {batchScans.length > 0 && (
+               <TouchableOpacity
+                  style={styles.proofBtn}
+                  activeOpacity={0.9}
+                  onPress={() =>
+                     router.push({ pathname: "/delivery/proof", params: { ids: JSON.stringify(batchIds) } })
+                  }
+               >
+                  <Ionicons name="camera" size={18} color="#000" />
+                  <Text style={styles.proofBtnText}>Take Proof</Text>
+               </TouchableOpacity>
+            )}
+
+            <View style={styles.hintBox}>
+               <Ionicons name="information-circle-outline" size={16} color="rgba(255,255,255,0.5)" />
+               <Text style={styles.hintText}>
+                  {online
+                     ? "Scans save locally and sync when proof is uploaded."
+                     : "Offline mode — scans are saved on this device."}
+               </Text>
+            </View>
+
+            {(statusLine || photosLine || queueStats.pendingStops > 0 || queueStats.errorStops > 0) && (
+               <Text style={styles.queueHint}>
+                  {statusLine}
+                  {statusLine && photosLine ? "\n" : ""}
+                  {photosLine}
+                  {!statusLine && !photosLine && queueStats.pendingStops > 0
+                     ? `${queueStats.pendingStops} stop(s) waiting to sync`
+                     : null}
+                  {!statusLine && !photosLine && queueStats.pendingStops > 0 && queueStats.errorStops > 0
+                     ? " · "
+                     : null}
+                  {!statusLine && !photosLine && queueStats.errorStops > 0 ? `${queueStats.errorStops} failed` : null}
+               </Text>
+            )}
          </View>
+
+         {showList && (
+            <Animated.View
+               style={[
+                  styles.scannedListContainer,
+                  {
+                     height: listHeight.interpolate({ inputRange: [0, 1], outputRange: [0, 420] }),
+                     opacity: listHeight,
+                  },
+               ]}
+            >
+               <BlurView intensity={95} tint="light" style={styles.listBlur}>
+                  <View style={styles.listHeader}>
+                     <Text style={styles.listTitle}>Scanned Packages</Text>
+                     <TouchableOpacity onPress={toggleList} style={styles.listClose}>
+                        <Ionicons name="close" size={24} color={Colors.textPrimary} />
+                     </TouchableOpacity>
+                  </View>
+                  <FlatList
+                     data={batchScans}
+                     keyExtractor={(item) => String(item.id)}
+                     ListEmptyComponent={
+                        <View style={styles.emptyList}>
+                           <Text style={styles.emptyListText}>No packages scanned yet</Text>
+                        </View>
+                     }
+                     renderItem={({ item }) => (
+                        <View style={[styles.scanItem, { backgroundColor: Colors.elevated }]}>
+                           <View style={[styles.statusLine, { backgroundColor: Colors.green }]} />
+                           <View style={styles.scanItemContent}>
+                              <Text style={styles.scanHbl}>{item.hbl}</Text>
+                              <Text style={styles.scanDetails} numberOfLines={1}>
+                                 {formatStoredTimestamp(item.scanned_at) || "Just scanned"}
+                              </Text>
+                           </View>
+                           <TouchableOpacity
+                              style={[styles.scanRemoveBtn, { backgroundColor: Colors.redDim }]}
+                              onPress={() => handleRemoveScan(item)}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              accessibilityLabel={`Remove ${item.hbl}`}
+                           >
+                              <Ionicons name="trash-outline" size={17} color={Colors.red} />
+                           </TouchableOpacity>
+                        </View>
+                     )}
+                     contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 16 }}
+                  />
+               </BlurView>
+            </Animated.View>
+         )}
       </View>
    );
 }
 
-/* ─── Static styles ─── */
-const staticStyles = StyleSheet.create({
-   container: { flex: 1, backgroundColor: "#000" },
-   camera: { flex: 1 },
-   flashOverlay: {
-      ...StyleSheet.absoluteFillObject,
-      backgroundColor: "#FFFFFF",
-      zIndex: 30,
-   },
-
-   /* overlay mask */
-   overlay: { ...StyleSheet.absoluteFillObject, flexDirection: "column" },
-   overlayTop: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)" },
-   overlayMiddle: { flexDirection: "row", height: SCAN_SIZE },
-   overlaySide: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)" },
-   overlayBottom: { flex: 1.5, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" },
-   locHintWrap: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 10,
-      backgroundColor: "rgba(245,158,11,0.15)",
-      paddingHorizontal: 20,
-      paddingVertical: 12,
-      borderRadius: Radius.lg,
-      borderWidth: 1,
-      borderColor: "rgba(245,158,11,0.3)",
-   },
-   locHintText: { fontSize: 13, fontWeight: "700", textAlign: "center" },
-   scanWindow: {
-      width: SCAN_SIZE,
-      height: SCAN_SIZE,
-      position: "relative",
-      overflow: "hidden",
-      backgroundColor: "transparent",
-   },
-   corner: { position: "absolute", width: 32, height: 32, zIndex: 2 },
-   scanLine: { position: "absolute", left: 8, right: 8, height: 3, zIndex: 1 },
-   scanLineInner: { flex: 1, height: 3, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.6)" },
-
-   /* top bar */
-   topBar: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 10 },
-   topBarBlur: { overflow: "hidden" },
-   topBarRow: {
-      flexDirection: "row",
-      justifyContent: "space-between",
-      alignItems: "center",
-      paddingHorizontal: Spacing.md,
-      paddingVertical: 14,
-   },
-   topBarCenter: { flexDirection: "row", alignItems: "center", gap: 8 },
-   iconBtn: {
-      width: 44,
-      height: 44,
-      borderRadius: 999,
-      backgroundColor: "rgba(255,255,255,0.15)",
-      alignItems: "center",
-      justifyContent: "center",
-   },
-   iconBtnActive: { backgroundColor: "#FFFFFF" },
-   modeBadge: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      paddingHorizontal: 14,
-      paddingVertical: 6,
-      borderRadius: Radius.full,
-   },
-   modeBadgeText: { fontSize: 12, fontWeight: "800", letterSpacing: 1 },
-   liveDot: { width: 8, height: 8, borderRadius: 4 },
-
-   /* bottom panel */
-   bottomPanel: { position: "absolute", bottom: 0, left: 0, right: 0, zIndex: 10 },
-   bottomBlur: { overflow: "hidden", padding: Spacing.md, gap: 10 },
-   topInfoRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 },
-   proofActionRow: { flexDirection: "row", gap: Spacing.sm, marginBottom: 4 },
-   confirmBtn: { flex: 1, borderRadius: 999, overflow: "hidden" },
-   confirmInner: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 10,
-      paddingVertical: 16,
-      backgroundColor: "#FFFFFF",
-      borderRadius: 999,
-   },
-   confirmBtnText: { color: "#000000", fontSize: 16, fontWeight: "700" },
-   batchCountRow: { alignItems: "center", marginBottom: 4 },
-   batchCountBadge: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-      paddingHorizontal: 16,
-      paddingVertical: 8,
-      borderRadius: Radius.full,
-   },
-   batchCountText: { fontSize: 12, fontWeight: "700" },
-   connRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-   connDot: { width: 8, height: 8, borderRadius: 4 },
-   connText: { fontSize: 12, color: "rgba(255,255,255,0.7)", fontWeight: "600" },
-   lastScanRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      backgroundColor: "rgba(16,185,129,0.1)",
-      borderRadius: Radius.md,
-      padding: 10,
-   },
-   lastScanText: { flex: 1, fontSize: 13, fontWeight: "700" },
-   counterRow: { flexDirection: "row", gap: Spacing.sm },
-   counterChip: {
-      flex: 1,
-      alignItems: "center",
-      backgroundColor: "rgba(255,255,255,0.06)",
-      borderRadius: Radius.md,
-      paddingVertical: 10,
-   },
-   counterValue: { fontSize: 22, fontWeight: "900" },
-   counterLabel: { fontSize: 11, color: "rgba(255,255,255,0.5)", fontWeight: "600", marginTop: 2 },
-   actionRow: { flexDirection: "row", gap: Spacing.sm },
-   listBtn: {
-      flex: 1,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 6,
-      backgroundColor: "rgba(255,255,255,0.08)",
-      borderRadius: Radius.lg,
-      paddingVertical: 16,
-      borderWidth: 1,
-      borderColor: "rgba(255,255,255,0.08)",
-   },
-   listBtnText: { fontSize: 14, fontWeight: "700" },
-   syncTriggerBtn: {
-      backgroundColor: "#FFFFFF",
-      borderRadius: Radius.md,
-      paddingVertical: 12,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 8,
-      marginTop: 4,
-      ...Shadows.subtle,
-   },
-   syncTriggerBtnText: {
-      fontSize: 14,
-      fontWeight: "700",
-      color: "#000",
-   },
-
-   emptyWrap: { alignItems: "center", paddingTop: 60, gap: 10 },
-});
-
-function makeModalStyles(C: any) {
+function makeStyles(Colors: AppColors) {
    return StyleSheet.create({
-      emptyText: { fontSize: 16, color: C.textSecondary, fontWeight: "600" },
+      container: { flex: 1, backgroundColor: "#000" },
+      camera: { flex: 1 },
+      flashOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "#fff", zIndex: 30 },
 
-      /* permission */
-      permWrap: { flex: 1, backgroundColor: C.bg, alignItems: "center", justifyContent: "center" },
-      permContent: { alignItems: "center", paddingHorizontal: 40, gap: 12 },
-      permIcon: {
-         width: 100,
-         height: 100,
-         borderRadius: 999,
-         backgroundColor: C.elevated,
+      permWrap: {
+         flex: 1,
          alignItems: "center",
          justifyContent: "center",
-         marginBottom: 8,
-      },
-      permTitle: { fontSize: 24, fontWeight: "700", color: C.textPrimary },
-      permSub: { fontSize: 15, textAlign: "center", lineHeight: 24, color: C.textSecondary },
-      permBtn: {
+         backgroundColor: Colors.bg,
+         gap: 12,
          paddingHorizontal: 40,
-         paddingVertical: 16,
-         borderRadius: 999,
-         marginTop: 8,
-         backgroundColor: C.primary,
       },
-      permBtnText: { fontSize: 16, fontWeight: "700", color: "#FFFFFF" },
-   });
-}
+      permTitle: { color: Colors.textPrimary, fontSize: 18, fontWeight: "700" },
+      permSub: { color: Colors.textSecondary, fontSize: 14, textAlign: "center", lineHeight: 22 },
+      permBtn: { backgroundColor: Colors.primary, paddingHorizontal: 30, paddingVertical: 15, borderRadius: 999, marginTop: 8 },
+      permBtnText: { color: Colors.primaryText, fontWeight: "800" },
 
-function useStyles(C: any) {
-   return { ...staticStyles, ...makeModalStyles(C) };
+      statusBanner: {
+         position: "absolute",
+         top: 0,
+         left: 0,
+         right: 0,
+         zIndex: 100,
+         flexDirection: "row",
+         alignItems: "center",
+         justifyContent: "center",
+         gap: 8,
+         paddingBottom: 12,
+         shadowColor: "#000",
+         shadowOffset: { width: 0, height: 4 },
+         shadowOpacity: 0.3,
+         shadowRadius: 5,
+         elevation: 10,
+      },
+      statusText: { color: "#fff", fontWeight: "800", fontSize: 14, textAlign: "center" },
+
+      overlay: { ...StyleSheet.absoluteFillObject },
+      overlayTop: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)" },
+      overlayMiddle: { flexDirection: "row", height: SCAN_SIZE },
+      overlaySide: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)" },
+      overlayBottom: { flex: 1.5, backgroundColor: "rgba(0,0,0,0.5)" },
+      scanWindow: { width: SCAN_SIZE, height: SCAN_SIZE, position: "relative", overflow: "hidden" },
+      corner: { position: "absolute", width: 32, height: 32, zIndex: 2 },
+      scanLine: { position: "absolute", left: 8, right: 8, height: 3, zIndex: 1 },
+      scanLineInner: { flex: 1, height: 3, borderRadius: 2 },
+      scanBusyOverlay: {
+         ...StyleSheet.absoluteFillObject,
+         backgroundColor: "rgba(0,0,0,0.4)",
+         alignItems: "center",
+         justifyContent: "center",
+      },
+
+      topBar: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 10 },
+      topBarBlur: { overflow: "hidden" },
+      topBarRow: {
+         flexDirection: "row",
+         justifyContent: "space-between",
+         alignItems: "center",
+         paddingHorizontal: Spacing.md,
+         paddingVertical: 12,
+      },
+      topBarCenter: { alignItems: "center" },
+      topBarTitle: { color: "#fff", fontSize: 18, fontWeight: "800" },
+      modeBadge: {
+         flexDirection: "row",
+         alignItems: "center",
+         paddingHorizontal: 8,
+         paddingVertical: 2,
+         borderRadius: 10,
+         marginTop: 4,
+         gap: 4,
+      },
+      modeBadgeText: { color: "#fff", fontSize: 10, fontWeight: "800", textTransform: "uppercase" },
+      iconBtn: {
+         width: 44,
+         height: 44,
+         borderRadius: 999,
+         backgroundColor: "rgba(255,255,255,0.15)",
+         alignItems: "center",
+         justifyContent: "center",
+      },
+      iconBtnActive: { backgroundColor: "#FFFFFF" },
+
+      bottomArea: { position: "absolute", bottom: 0, left: 0, right: 0, paddingHorizontal: 16, zIndex: 20 },
+      statsCard: { borderRadius: 24, overflow: "hidden", marginBottom: 12 },
+      statsBlur: { padding: 20 },
+      statsRow: { flexDirection: "row", alignItems: "center" },
+      statItem: { flex: 1, alignItems: "center" },
+      statVal: { fontSize: 24, fontWeight: "900", color: "#fff" },
+      statLab: {
+         fontSize: 10,
+         color: "rgba(255,255,255,0.6)",
+         fontWeight: "700",
+         textTransform: "uppercase",
+         marginTop: 4,
+      },
+      statDivider: { width: 1, height: 30, backgroundColor: "rgba(255,255,255,0.1)" },
+      listToggleIndicator: { flexDirection: "row", alignItems: "center", justifyContent: "center", marginTop: 12, gap: 6 },
+      listToggleLabel: { color: "rgba(255,255,255,0.4)", fontSize: 12, fontWeight: "600" },
+
+      proofBtn: {
+         flexDirection: "row",
+         alignItems: "center",
+         justifyContent: "center",
+         gap: 8,
+         backgroundColor: Colors.primary,
+         borderRadius: Radius.pill,
+         paddingVertical: 14,
+         marginBottom: 12,
+      },
+      proofBtnText: { color: Colors.primaryText, fontSize: 15, fontWeight: "800" },
+
+      hintBox: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+      hintText: { color: "rgba(255,255,255,0.5)", fontSize: 13, fontWeight: "500", flexShrink: 1 },
+      queueHint: {
+         color: "rgba(255,255,255,0.45)",
+         fontSize: 11,
+         fontWeight: "600",
+         textAlign: "center",
+         marginTop: 8,
+      },
+
+      scannedListContainer: {
+         position: "absolute",
+         bottom: 0,
+         left: 0,
+         right: 0,
+         zIndex: 40,
+         borderTopLeftRadius: 32,
+         borderTopRightRadius: 32,
+         overflow: "hidden",
+      },
+      listBlur: { flex: 1 },
+      listHeader: {
+         flexDirection: "row",
+         justifyContent: "space-between",
+         alignItems: "center",
+         padding: 20,
+         borderBottomWidth: 1,
+         borderBottomColor: Colors.cardBorder,
+      },
+      listTitle: { fontSize: 18, fontWeight: "800", color: Colors.textPrimary },
+      listClose: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+      scanItem: { flexDirection: "row", alignItems: "center", padding: 12, borderRadius: 16, marginBottom: 8, gap: 12 },
+      statusLine: { width: 4, height: "70%", borderRadius: 2 },
+      scanItemContent: { flex: 1 },
+      scanHbl: { fontSize: 15, fontWeight: "700", color: Colors.textPrimary },
+      scanDetails: { fontSize: 12, marginTop: 2, color: Colors.textMuted },
+      scanRemoveBtn: {
+         width: 34,
+         height: 34,
+         borderRadius: Radius.sm,
+         alignItems: "center",
+         justifyContent: "center",
+      },
+      emptyList: { alignItems: "center", paddingVertical: 32 },
+      emptyListText: { color: Colors.textSecondary, fontWeight: "600" },
+   });
 }

@@ -1,29 +1,51 @@
 import axios from 'axios';
+import { prepareDeliveryPhotoForUpload } from '../lib/prepare-delivery-photo';
+import { deleteLocalPhotoFile } from '../lib/delete-local-photo';
+import {
+  CLOUDINARY_FORM_OVERHEAD_BYTES,
+  getLocalPhotoBytes,
+} from '../lib/delivery-upload-estimate';
 
 const CLOUD_NAME = process.env.EXPO_PUBLIC_CLOUDINARY_CLOUD_NAME;
 const API_KEY = process.env.EXPO_PUBLIC_CLOUDINARY_API_KEY;
 const API_SECRET = process.env.EXPO_PUBLIC_CLOUDINARY_API_SECRET;
 
+export interface CloudinaryUploadOptions {
+  timeoutMs?: number;
+  skipOptimize?: boolean;
+}
+
+export interface CloudinaryUploadResult {
+  url: string;
+  bytesSent: number;
+}
+
 /**
  * Upload an image to Cloudinary using signed upload (resilient).
+ * Images are compressed before upload unless already optimized.
  */
-export async function uploadToCloudinary(uri: string, identifier?: string): Promise<string> {
+export async function uploadToCloudinary(
+  uri: string,
+  identifier?: string,
+  options: CloudinaryUploadOptions = {},
+): Promise<CloudinaryUploadResult> {
   if (!CLOUD_NAME || !API_KEY || !API_SECRET) {
     throw new Error('Cloudinary credentials missing in .env');
   }
 
+  const uploadUri = options.skipOptimize ? uri : await prepareDeliveryPhotoForUpload(uri);
+  const timeoutMs = options.timeoutMs ?? 90_000;
   const timestamp = Math.round(new Date().getTime() / 1000);
   const folder = 'delivery_proofs';
   const fileName = identifier ? `proof_${identifier}_${timestamp}` : `proof_${timestamp}`;
 
   let signature = '';
   try {
-    // Dynamically require expo-crypto to avoid crash if not installed/linked correctly
     const Crypto = require('expo-crypto');
     const signatureString = `folder=${folder}&public_id=${fileName}&timestamp=${timestamp}${API_SECRET}`;
     signature = await Crypto.digestStringAsync(
       Crypto.CryptoDigestAlgorithm.SHA1,
-      signatureString
+      signatureString,
     );
   } catch (e) {
     console.error('[cloudinary] Signature generation failed. If you are in Expo Go, make sure expo-crypto is ready.', e);
@@ -31,9 +53,9 @@ export async function uploadToCloudinary(uri: string, identifier?: string): Prom
   }
 
   const formData = new FormData();
-  // @ts-ignore
+  // @ts-ignore — React Native FormData file shape
   formData.append('file', {
-    uri,
+    uri: uploadUri,
     type: 'image/jpeg',
     name: `${fileName}.jpg`,
   });
@@ -49,12 +71,21 @@ export async function uploadToCloudinary(uri: string, identifier?: string): Prom
       formData,
       {
         headers: { 'Content-Type': 'multipart/form-data' },
-      }
+        timeout: timeoutMs,
+      },
     );
-    return response.data.secure_url;
-  } catch (err: any) {
-    if (err.response) {
-      console.error('[cloudinary] Response error:', err.response.data);
+    const secureUrl = response.data.secure_url as string;
+    const bytesSent = getLocalPhotoBytes(uploadUri) + CLOUDINARY_FORM_OVERHEAD_BYTES;
+
+    if (uploadUri !== uri && uploadUri.startsWith('file://')) {
+      await deleteLocalPhotoFile(uploadUri);
+    }
+
+    return { url: secureUrl, bytesSent };
+  } catch (err: unknown) {
+    const axiosErr = err as { response?: { data?: unknown } };
+    if (axiosErr.response) {
+      console.error('[cloudinary] Response error:', axiosErr.response.data);
     }
     throw err;
   }
@@ -83,4 +114,3 @@ export function getCloudinaryPublicId(url: string): string {
     return '';
   }
 }
-

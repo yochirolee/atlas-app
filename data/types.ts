@@ -44,6 +44,9 @@ export interface TrackingEvent {
    status_details?: string;
    statusDescription?: string;
    notes?: string | null;
+   latitude?: string | number | null;
+   longitude?: string | number | null;
+   photos?: Array<string | { url?: string; id?: number }>;
 }
 
 export interface TrackingParcel {
@@ -58,6 +61,36 @@ export interface TrackingParcel {
    longitude?: string | number;
 }
 
+export interface TrackingParty {
+   id?: number | string;
+   name?: string;
+   first_name?: string;
+   last_name?: string;
+   second_last_name?: string;
+   phone?: string | null;
+   mobile?: string | null;
+   email?: string;
+   address?: string;
+   street?: string;
+   ci?: string;
+   passport?: string;
+   municipality?: string | { name?: string };
+   city?: string | { name?: string };
+   province?: string | { name?: string };
+   country?: string | { name?: string };
+   zip?: string;
+   postal_code?: string;
+   company?: string;
+   notes?: string;
+   [key: string]: unknown;
+}
+
+export interface TrackingOrder {
+   id?: number;
+   customer?: TrackingParty;
+   receiver?: TrackingParty;
+}
+
 export interface TrackingResponse {
    invoiceId?: number;
    orderId?: number;
@@ -67,5 +100,29 @@ export interface TrackingResponse {
    city: string | { name: string };
    status?: string;
    weight?: string;
+   order?: TrackingOrder;
    parcels: TrackingParcel[];
+   /** True when data comes from local SQLite (offline or not yet on server). */
+   isLocalOnly?: boolean;
+}
+
+/** POST /delivery/stops/sync — mark DELIVERED (photos optional, often []). */
+export interface DeliverySyncDeliveryEntry {
+   hbl: string;
+   parcel_id: number;
+   event_id: number;
+}
+
+export interface DeliverySyncResponse {
+   updated?: string[];
+   not_found?: string[];
+   already_delivered?: string[];
+   deliveries?: DeliverySyncDeliveryEntry[];
+   photos_attached?: string[];
+}
+
+/** POST /delivery/stops/photos — attach Cloudinary URLs to existing DELIVERED event. */
+export interface DeliveryPhotoAttachResponse {
+   photos_attached?: string[];
+   deliveries?: DeliverySyncDeliveryEntry[];
 }

@@ -1,0 +1,47 @@
+name: EAS Release (iOS + Android)
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      auto_submit:
+        description: "Submit to App Store / Play Store after build"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
+jobs:
+  release:
+    name: Build and submit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: yarn
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Setup EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Build iOS + Android (production)
+        run: |
+          SUBMIT_FLAG=""
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.auto_submit }}" = "true" ]; then
+            SUBMIT_FLAG="--auto-submit"
+          fi
+          eas build --platform all --profile production --non-interactive $SUBMIT_FLAG
