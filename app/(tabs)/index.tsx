@@ -30,7 +30,11 @@ export default function Dashboard() {
                </View>
             </View>
             <View style={styles.headerRight}>
-               <TouchableOpacity style={styles.iconBtn} onPress={() => router.push("/settings" as any)}>
+               <TouchableOpacity
+                  style={styles.iconBtn}
+                  onPress={() => router.push("/(tabs)/settings" as any)}
+                  accessibilityLabel="Settings"
+               >
                   <Ionicons name="settings-outline" size={20} color={Colors.textSecondary} />
                </TouchableOpacity>
                <TouchableOpacity style={styles.iconBtn}>

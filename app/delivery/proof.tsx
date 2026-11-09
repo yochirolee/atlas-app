@@ -17,6 +17,7 @@ import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import { Radius, AppColors } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
+import { useScannerChrome } from '../../hooks/useScannerChrome';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createStopWithPhotos } from '../../services/delivery-db';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -108,7 +109,8 @@ export default function Proof() {
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const { Colors } = useTheme();
-  const styles = makeStyles(Colors);
+  const chrome = useScannerChrome();
+  const styles = makeStyles(Colors, chrome);
   const { ids } = useLocalSearchParams<{ ids: string }>();
   const parcelIds = parseParcelIds(ids);
   
@@ -257,10 +259,10 @@ export default function Proof() {
 
   if (!permission.granted) {
     return (
-      <View style={[styles.container, styles.permWrap, { paddingTop: insets.top + 24 }]}>
-        <StatusBar barStyle="light-content" />
+      <View style={[styles.permWrap, { paddingTop: insets.top + 24 }]}>
+        <StatusBar barStyle={chrome.statusBarStyle} />
         <View style={styles.permContent}>
-          <Ionicons name="camera-outline" size={48} color="#fff" />
+          <Ionicons name="camera-outline" size={48} color={Colors.primary} />
           <Text style={styles.permTitle}>Camera access required</Text>
           <Text style={styles.permSub}>Allow camera access to capture delivery proof photos.</Text>
           <TouchableOpacity style={styles.permBtn} onPress={requestPermission}>
@@ -273,7 +275,7 @@ export default function Proof() {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle={chrome.statusBarStyle} />
       
       {showCamera ? (
         <View style={{ flex: 1 }}>
@@ -303,7 +305,7 @@ export default function Proof() {
                 else router.replace('/delivery');
               }}
             >
-              <Ionicons name="arrow-back" size={24} color="#fff" />
+              <Ionicons name="arrow-back" size={24} color={chrome.chromeFg} />
             </TouchableOpacity>
             <Text style={styles.title}>Take Photo {photos.length + 1}</Text>
             <View style={{ width: 44 }}>
@@ -415,24 +417,27 @@ export default function Proof() {
   );
 }
 
-function makeStyles(Colors: AppColors) {
+function makeStyles(
+  Colors: AppColors,
+  chrome: ReturnType<typeof useScannerChrome>,
+) {
   return StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#000' },
-  permWrap: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
+  container: { flex: 1, backgroundColor: chrome.containerBg },
+  permWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, backgroundColor: Colors.bg },
   permContent: { alignItems: 'center', gap: 12 },
-  permTitle: { color: '#fff', fontSize: 20, fontWeight: '800', marginTop: 8 },
-  permSub: { color: 'rgba(255,255,255,0.7)', fontSize: 14, textAlign: 'center', lineHeight: 20 },
-  permBtn: { marginTop: 12, backgroundColor: Colors.primary, paddingHorizontal: 24, paddingVertical: 14, borderRadius: 999 },
+  permTitle: { color: Colors.textPrimary, fontSize: 20, fontWeight: '800', marginTop: 8 },
+  permSub: { color: Colors.textSecondary, fontSize: 14, textAlign: 'center', lineHeight: 20 },
+  permBtn: { marginTop: 12, backgroundColor: Colors.primary, paddingHorizontal: 24, paddingVertical: 14, borderRadius: Radius.control },
   permBtnText: { color: Colors.primaryText, fontSize: 15, fontWeight: '700' },
   camera: { flex: 1 },
-  cameraOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.3)' },
+  cameraOverlay: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.3)' },
   cameraFrame: { width: '80%', aspectRatio: 3/4, borderWidth: 2, borderColor: 'rgba(255,255,255,0.5)', borderRadius: 20, borderStyle: 'dashed' },
   cameraHint: { color: '#fff', marginTop: 20, fontSize: 14, fontWeight: '600', textAlign: 'center', paddingHorizontal: 40 },
   topBar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, zIndex: 10 },
-  backBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
+  backBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: chrome.iconBtnBg, alignItems: 'center', justifyContent: 'center' },
   counter: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   counterText: { color: '#000', fontSize: 14, fontWeight: '700' },
-  title: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  title: { color: chrome.chromeFg, fontSize: 18, fontWeight: '800' },
   shutterBtn: { position: 'absolute', alignSelf: 'center', width: 80, height: 80, borderRadius: 40, borderWidth: 4, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   shutterInner: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#fff' },
   previewContainer: { flex: 1, backgroundColor: Colors.bg },
@@ -470,7 +475,7 @@ function makeStyles(Colors: AppColors) {
     justifyContent: 'center',
     gap: 10,
     paddingVertical: 16,
-    borderRadius: Radius.pill,
+    borderRadius: Radius.control,
   },
   saveText: { fontSize: 16, fontWeight: '700' },
 });

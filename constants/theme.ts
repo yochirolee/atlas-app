@@ -78,25 +78,26 @@ export const DarkColors = {
 };
 
 // ─── Light Theme (:root) ─────────────────────────────────────────────────────
+// Apple-style grouped surfaces: soft gray canvas + pure white cards.
 export const LightColors = {
   // Core surfaces
-  bg: '#FFFFFF',
-  surface: '#F5F5F5',
+  bg: '#F2F2F7',
+  surface: '#F2F2F7',
   card: '#FFFFFF',
-  cardBorder: '#E5E5E5',
-  elevated: '#F5F5F5',
+  cardBorder: 'rgba(0,0,0,0.06)',
+  elevated: '#EBEBF0',
   popover: '#FFFFFF',
-  input: '#E5E5E5',
+  input: '#E5E5EA',
 
   // Primary — near-black neutral
   primary: '#171717',
   primaryText: '#FAFAFA',
-  secondary: '#F5F5F5',
+  secondary: '#EBEBF0',
   secondaryText: '#171717',
 
   // Interactive states
-  chipBg: '#F5F5F5',
-  hoverGray: '#F5F5F5',
+  chipBg: '#EBEBF0',
+  hoverGray: '#EBEBF0',
   hoverLight: '#FFFFFF',
 
   // Semantic status colors
@@ -116,13 +117,13 @@ export const LightColors = {
 
   // Tab bar
   tabBar: '#FFFFFF',
-  tabBarBorder: '#E5E5E5',
+  tabBarBorder: 'rgba(0,0,0,0.08)',
 
-  // Shadows
-  shadowColor: 'rgba(0,0,0,0.06)',
+  // Shadows — light separation; bg/card contrast does most of the work
+  shadowColor: 'rgba(0,0,0,0.05)',
 
   // Switch
-  switchTrackOff: '#E5E5E5',
+  switchTrackOff: '#E5E5EA',
   switchTrackOn: '#171717',
   switchThumbOff: '#FFFFFF',
   switchThumbOn: '#FAFAFA',
@@ -162,6 +163,8 @@ export const Radius = {
   '4xl': 26,
   /** Default for cards/panels (reference uses soft large corners) */
   card: 18,
+  /** Shared by text fields + primary buttons so controls feel one family */
+  control: 18,
   pill: 999,
   full: 9999,
 };

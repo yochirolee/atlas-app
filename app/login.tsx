@@ -85,7 +85,7 @@ export default function LoginScreen() {
 
           <TouchableOpacity 
             style={[styles.button, loginMutation.isPending && styles.buttonDisabled]} 
-            onPress={handleSubmit(onSubmit)}
+            onPress={() => { void handleSubmit(onSubmit)(); }}
             disabled={loginMutation.isPending}
           >
             <Text style={styles.buttonText}>
@@ -133,13 +133,13 @@ function makeStyles(Colors: AppColors) {
     fontWeight: '500',
   },
   input: {
-    borderRadius: Radius.sm,
+    borderRadius: Radius.control,
     padding: 16,
     fontSize: 16,
     color: Colors.textPrimary,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    backgroundColor: Colors.hoverLight,
+    backgroundColor: Colors.elevated,
   },
   inputError: {
     borderColor: Colors.red || '#ef4444',
@@ -152,7 +152,7 @@ function makeStyles(Colors: AppColors) {
   },
   button: {
     backgroundColor: Colors.primary,
-    borderRadius: 999,
+    borderRadius: Radius.control,
     padding: 16,
     alignItems: 'center',
     marginTop: 20,

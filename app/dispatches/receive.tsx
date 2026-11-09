@@ -22,20 +22,94 @@ import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 import { Spacing, Radius, AppColors } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
+import { useScannerChrome } from "../../hooks/useScannerChrome";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import api from "../../services/api";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+   clearReceiveDraft,
+   errorReasonLabel,
+   extractAgencyName,
+   extractParcelDescription,
+   extractParcelWeight,
+   formatTotalWeight,
+   indexParcelsByTracking,
+   loadReceiveDraft,
+   saveReceiveDraft,
+   type ReceiveDraftScan,
+   type ReceiveErrorReason,
+} from "../../lib/dispatch-receive-draft";
+import { playScanError, playScanSuccess, preloadScanSounds } from "../../lib/scan-sounds";
+import { looksLikeTrackingHbl, invalidScannedHblMessage } from "../../lib/validate-hbl";
+import { LumaListRow } from "../../components/luma-ui";
 
 const { width } = Dimensions.get("window");
 const SCAN_SIZE = width * 0.7;
 
-interface ScannedParcel {
-   tracking_number: string;
-   scanned_at: number;
-   expected: boolean | null; // null = free receive mode (no dispatch loaded)
+interface ScannedParcel extends ReceiveDraftScan {}
+
+type ListTab = "valid" | "pending" | "errors";
+
+function hasParcelData(manifest: any | undefined): boolean {
+   if (!manifest) return false;
+   const hbl = String(manifest.tracking_number || manifest.hbl || "").trim();
+   if (!hbl) return false;
+   return true;
+}
+
+function fieldsFromManifest(manifest: any | undefined): {
    description?: string;
    weight?: string;
    agency_name?: string;
+} {
+   if (!manifest) return {};
+   return {
+      description: extractParcelDescription(manifest),
+      weight: extractParcelWeight(manifest),
+      agency_name: extractAgencyName(manifest),
+   };
+}
+
+function classifyAgainstManifest(
+   tn: string,
+   dispatchId: number | null,
+   expectedSet: Set<string>,
+   alreadyReceivedSet: Set<string>,
+   manifestByTracking: Map<string, any>,
+): Pick<ScannedParcel, "kind" | "expected" | "error_reason" | "description" | "weight" | "agency_name"> {
+   if (dispatchId == null) {
+      return { kind: "valid", expected: null };
+   }
+
+   if (alreadyReceivedSet.has(tn)) {
+      return { kind: "error", expected: false, error_reason: "already_received" };
+   }
+
+   const manifest = manifestByTracking.get(tn);
+   if (!hasParcelData(manifest)) {
+      return {
+         kind: "error",
+         expected: false,
+         error_reason: expectedSet.has(tn) ? "no_parcel_data" : "not_in_dispatch",
+      };
+   }
+
+   const fields = fieldsFromManifest(manifest);
+   const isExpected = expectedSet.has(tn);
+   if (!isExpected) {
+      return {
+         kind: "error",
+         expected: false,
+         error_reason: "not_in_dispatch",
+         ...fields,
+      };
+   }
+
+   return {
+      kind: "valid",
+      expected: true,
+      ...fields,
+   };
 }
 
 export default function ReceiveScanner() {
@@ -46,17 +120,18 @@ export default function ReceiveScanner() {
    const insets = useSafeAreaInsets();
    const queryClient = useQueryClient();
    const { Colors } = useTheme();
-   const styles = makeStyles(Colors);
+   const chrome = useScannerChrome();
+   const styles = makeStyles(Colors, chrome);
    const [permission, requestPermission] = useCameraPermissions();
    const [torch, setTorch] = useState(false);
    const [showList, setShowList] = useState(false);
-   const [listTab, setListTab] = useState<"scanned" | "pending">("scanned");
+   const [listTab, setListTab] = useState<ListTab>("valid");
    const [scans, setScans] = useState<ScannedParcel[]>([]);
+   const [draftReady, setDraftReady] = useState(false);
 
-   // Status banner
    const [status, setStatus] = useState<{ msg: string; type: "success" | "error" | null }>({ msg: "", type: null });
    const statusAnim = useRef(new Animated.Value(-100)).current;
-   const statusTimer = useRef<any>(null);
+   const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
    const showStatus = useCallback((msg: string, type: "success" | "error") => {
       if (statusTimer.current) clearTimeout(statusTimer.current);
@@ -67,21 +142,22 @@ export default function ReceiveScanner() {
             setStatus({ msg: "", type: null });
          });
       }, 2200);
-   }, []);
+   }, [statusAnim]);
 
-   // Expected parcels when receiving a specific dispatch
    const { data: dispatchParcels, isLoading: loadingExpected } = useQuery({
       queryKey: ["dispatch-parcels", dispatchId],
       queryFn: () => api.dispatch.getParcelsByDispatchId(dispatchId as number, 0, 6000),
       enabled: dispatchId != null,
    });
 
-   const allRows: any[] = dispatchParcels?.rows || [];
-   // tracking_number -> manifest row, for enriching scans with parcel details
-   const manifestByTracking = new Map<string, any>(
-      allRows.map((p) => [String(p.tracking_number || p.hbl || "").toUpperCase(), p]),
-   );
-   // Parcels still pending reception (same rule as web: RECEIVED_IN_DISPATCH = already received)
+   const allRows: any[] =
+      dispatchParcels?.rows ||
+      dispatchParcels?.data?.rows ||
+      dispatchParcels?.parcels ||
+      (Array.isArray(dispatchParcels?.data) ? dispatchParcels.data : null) ||
+      (Array.isArray(dispatchParcels) ? dispatchParcels : []) ||
+      [];
+   const manifestByTracking = indexParcelsByTracking(allRows);
    const expectedSet = new Set(
       allRows
          .filter((p) => p.status !== "RECEIVED_IN_DISPATCH")
@@ -95,27 +171,36 @@ export default function ReceiveScanner() {
          .filter(Boolean),
    );
 
-   const matchedCount = scans.filter((s) => s.expected === true).length;
-   const surplusCount = scans.filter((s) => s.expected === false).length;
+   const validScans = scans.filter((s) => s.kind === "valid");
+   const errorScans = scans.filter((s) => s.kind === "error");
+   const validCount = validScans.length;
+   const errorCount = errorScans.length;
+   // Prefer scan.weight; fall back to live manifesto so stats stay correct even if enrich lags
+   const validScansWithWeight = validScans.map((scan) => {
+      if (scan.weight) return scan;
+      const manifest = manifestByTracking.get(scan.tracking_number);
+      const fromManifest = extractParcelWeight(manifest);
+      return fromManifest ? { ...scan, weight: fromManifest } : scan;
+   });
+   const totalWeightLabel = formatTotalWeight(validScansWithWeight);
 
-   // Expected parcels not scanned yet
-   const scannedSet = new Set(scans.map((s) => s.tracking_number));
+   const validTrackingSet = new Set(validScans.map((s) => s.tracking_number));
    const pendingParcels = allRows.filter((p) => {
       const tn = String(p.tracking_number || p.hbl || "").toUpperCase();
-      return tn && p.status !== "RECEIVED_IN_DISPATCH" && !scannedSet.has(tn);
+      return tn && p.status !== "RECEIVED_IN_DISPATCH" && !validTrackingSet.has(tn);
    });
 
-   // Send everything to smart-receive in one batch
    const receiveMutation = useMutation({
       mutationFn: (tracking_numbers: string[]) => api.dispatch.smartReceive(tracking_numbers),
       onSuccess: (result: any) => {
          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(console.error);
+         void clearReceiveDraft(dispatchId);
+         setScans([]);
          queryClient.invalidateQueries({ queryKey: ["dispatches"] });
          if (dispatchId != null) {
             queryClient.invalidateQueries({ queryKey: ["dispatch-parcels", dispatchId] });
          }
 
-         // Same response contract as web: { summary, created_dispatches, finalized_dispatches, received_in_existing, details }
          const summary = result?.summary || {};
          const totalReceived: number = summary.total_received ?? 0;
          const totalSkipped: number = summary.total_skipped ?? 0;
@@ -153,13 +238,178 @@ export default function ReceiveScanner() {
       },
    });
 
-   // Animations
+   useEffect(() => {
+      let cancelled = false;
+      setDraftReady(false);
+      setScans([]);
+
+      loadReceiveDraft(dispatchId)
+         .then((draftScans) => {
+            if (cancelled) return;
+            if (draftScans.length > 0) {
+               setScans(draftScans);
+               const validRestored = draftScans.filter((s) => s.kind === "valid").length;
+               showStatus(`Restored ${validRestored} valid / ${draftScans.length} total scan(s)`, "success");
+            }
+         })
+         .catch((err) => {
+            console.warn("[receive] Failed to load draft:", err);
+         })
+         .finally(() => {
+            if (!cancelled) setDraftReady(true);
+         });
+
+      return () => {
+         cancelled = true;
+      };
+   }, [dispatchId]);
+
+   useEffect(() => {
+      if (!draftReady) return;
+      saveReceiveDraft(dispatchId, scans).catch((err) => {
+         console.warn("[receive] Failed to save draft:", err);
+      });
+   }, [scans, dispatchId, draftReady]);
+
+   // Re-classify after manifest loads / draft restore
+   useEffect(() => {
+      if (dispatchId == null || !dispatchParcels) return;
+
+      const rows: any[] =
+         dispatchParcels?.rows ||
+         dispatchParcels?.data?.rows ||
+         dispatchParcels?.parcels ||
+         (Array.isArray(dispatchParcels?.data) ? dispatchParcels.data : null) ||
+         (Array.isArray(dispatchParcels) ? dispatchParcels : []) ||
+         [];
+      const byTracking = indexParcelsByTracking(rows);
+      const expected = new Set(
+         rows
+            .filter((p) => p.status !== "RECEIVED_IN_DISPATCH")
+            .map((p) => String(p.tracking_number || p.hbl || "").toUpperCase())
+            .filter(Boolean),
+      );
+      const alreadyReceived = new Set(
+         rows
+            .filter((p) => p.status === "RECEIVED_IN_DISPATCH")
+            .map((p) => String(p.tracking_number || p.hbl || "").toUpperCase())
+            .filter(Boolean),
+      );
+
+      setScans((prev) => {
+         if (prev.length === 0) return prev;
+         let changed = false;
+         const next = prev.map((scan) => {
+            if (scan.error_reason === "invalid_format" || scan.error_reason === "duplicate") {
+               return scan;
+            }
+            const classified = classifyAgainstManifest(
+               scan.tracking_number,
+               dispatchId,
+               expected,
+               alreadyReceived,
+               byTracking,
+            );
+            const merged: ScannedParcel = {
+               ...scan,
+               kind: classified.kind,
+               expected: classified.expected,
+               error_reason: classified.error_reason ?? scan.error_reason,
+               // Never wipe enriched fields with undefined from a thin manifesto row
+               description: classified.description || scan.description,
+               weight: classified.weight || scan.weight,
+               agency_name: classified.agency_name || scan.agency_name,
+            };
+            if (
+               scan.kind === merged.kind &&
+               scan.expected === merged.expected &&
+               scan.error_reason === merged.error_reason &&
+               scan.description === merged.description &&
+               scan.weight === merged.weight &&
+               scan.agency_name === merged.agency_name
+            ) {
+               return scan;
+            }
+            changed = true;
+            return merged;
+         });
+         return changed ? next : prev;
+      });
+   }, [dispatchParcels, dispatchId, draftReady]);
+
    const pulseAnim = useRef(new Animated.Value(1)).current;
    const scanY = useRef(new Animated.Value(0)).current;
    const flashAnim = useRef(new Animated.Value(0)).current;
    const scannedDebounce = useRef(false);
+   const enrichAttempted = useRef(new Set<string>());
+
+   const enrichScanFromNetwork = useCallback(async (tn: string): Promise<void> => {
+      try {
+         const [tracking, verified] = await Promise.all([
+            api.tracking.lookup(tn).catch((err) => {
+               console.warn("[receive] tracking lookup failed:", tn, err?.message || err);
+               return null;
+            }),
+            api.dispatch.verifyParcel(tn).catch((err) => {
+               console.warn("[receive] verifyParcel failed:", tn, err?.message || err);
+               return null;
+            }),
+         ]);
+         const sources = [
+            tracking,
+            tracking?.data,
+            tracking?.parcel,
+            verified,
+            verified?.data,
+            verified?.parcel,
+            verified?.parcel_data,
+         ].filter(Boolean);
+         let weight: string | undefined;
+         let description: string | undefined;
+         let agency_name: string | undefined;
+         for (const source of sources) {
+            weight = weight ?? extractParcelWeight(source);
+            description = description ?? extractParcelDescription(source);
+            agency_name = agency_name ?? extractAgencyName(source);
+         }
+
+         if (__DEV__) {
+            console.log("[receive] enrich", tn, { weight, description, agency_name, trackingKeys: tracking && Object.keys(tracking), verifiedKeys: verified && Object.keys(verified) });
+         }
+
+         if (!weight && !description && !agency_name) return;
+
+         setScans((prev) =>
+            prev.map((scan) => {
+               if (scan.tracking_number !== tn) return scan;
+               return {
+                  ...scan,
+                  weight: weight || scan.weight,
+                  description: description || scan.description,
+                  agency_name: agency_name || scan.agency_name,
+               };
+            }),
+         );
+      } catch (err) {
+         console.warn("[receive] enrich failed:", err);
+      }
+   }, []);
+
+   // Backfill weight/description for restored or partial valid scans (once each)
+   useEffect(() => {
+      if (!draftReady) return;
+      for (const scan of scans) {
+         if (scan.kind !== "valid") continue;
+         if (scan.weight && scan.description) continue;
+         if (enrichAttempted.current.has(scan.tracking_number)) continue;
+         enrichAttempted.current.add(scan.tracking_number);
+         void enrichScanFromNetwork(scan.tracking_number);
+      }
+   }, [draftReady, scans, enrichScanFromNetwork]);
 
    useEffect(() => {
+      void preloadScanSounds();
+
       Animated.loop(
          Animated.sequence([
             Animated.timing(pulseAnim, { toValue: 1.05, duration: 800, useNativeDriver: true }),
@@ -187,6 +437,34 @@ export default function ReceiveScanner() {
       };
    }, []);
 
+   const flashSuccess = (): void => {
+      Animated.sequence([
+         Animated.timing(flashAnim, { toValue: 0.8, duration: 100, useNativeDriver: true }),
+         Animated.timing(flashAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
+      ]).start();
+   };
+
+   const appendErrorScan = (
+      tn: string,
+      error_reason: ReceiveErrorReason,
+      extras?: Partial<ScannedParcel>,
+   ): void => {
+      setScans((prev) => {
+         if (prev.some((s) => s.tracking_number === tn)) return prev;
+         return [
+            {
+               tracking_number: tn,
+               scanned_at: Date.now(),
+               expected: false,
+               kind: "error",
+               error_reason,
+               ...extras,
+            },
+            ...prev,
+         ];
+      });
+   };
+
    const handleBarCodeScanned = ({ data }: { data: string }): void => {
       if (scannedDebounce.current) return;
       scannedDebounce.current = true;
@@ -194,53 +472,63 @@ export default function ReceiveScanner() {
          scannedDebounce.current = false;
       }, 500);
 
-      const tn = data.trim().toUpperCase();
-      if (!tn) return;
-      //if not start with CTE or cte return
-      if (!tn.startsWith("CTE") && !tn.startsWith("cte")) {
+      const raw = data.trim();
+      if (!raw) return;
+      const tn = raw.toUpperCase();
+
+      if (!looksLikeTrackingHbl(tn)) {
          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(console.error);
-         showStatus("Invalid tracking number", "error");
+         void playScanError();
+         showStatus(invalidScannedHblMessage(tn), "error");
+         appendErrorScan(tn || raw, "invalid_format");
          return;
       }
+
+      let shouldEnrich = false;
 
       setScans((prev) => {
          if (prev.some((s) => s.tracking_number === tn)) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(console.error);
+            void playScanError();
             showStatus(`${tn} already scanned`, "error");
             return prev;
          }
 
-         if (alreadyReceivedSet.has(tn)) {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(console.error);
-            showStatus(`${tn} was already received`, "error");
-            return prev;
-         }
-
-         const expected = dispatchId != null ? expectedSet.has(tn) : null;
-         const manifest = manifestByTracking.get(tn);
-         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(console.error);
-         showStatus(
-            expected === false ? `${tn} — not in this dispatch (surplus)` : `Scanned: ${tn}`,
-            expected === false ? "error" : "success",
+         const classified = classifyAgainstManifest(
+            tn,
+            dispatchId,
+            expectedSet,
+            alreadyReceivedSet,
+            manifestByTracking,
          );
 
-         Animated.sequence([
-            Animated.timing(flashAnim, { toValue: 0.8, duration: 100, useNativeDriver: true }),
-            Animated.timing(flashAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
-         ]).start();
+         if (classified.kind === "error") {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(console.error);
+            void playScanError();
+            showStatus(`${tn} — ${errorReasonLabel(classified.error_reason)}`, "error");
+         } else {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(console.error);
+            void playScanSuccess();
+            showStatus(`Scanned: ${tn}`, "success");
+            flashSuccess();
+            // Always enrich so weight fills even when manifesto omits it
+            shouldEnrich = true;
+         }
 
          return [
             {
                tracking_number: tn,
                scanned_at: Date.now(),
-               expected,
-               description: manifest?.description,
-               weight: manifest?.weight,
-               agency_name: manifest?.agency?.name,
+               ...classified,
             },
             ...prev,
          ];
       });
+
+      if (shouldEnrich && !enrichAttempted.current.has(tn)) {
+         enrichAttempted.current.add(tn);
+         void enrichScanFromNetwork(tn);
+      }
    };
 
    const removeScanItem = (tn: string): void => {
@@ -249,18 +537,27 @@ export default function ReceiveScanner() {
    };
 
    const handleSend = (): void => {
-      if (scans.length === 0 || receiveMutation.isPending) return;
-      const numbers = scans.map((s) => s.tracking_number);
+      if (validCount === 0 || receiveMutation.isPending) return;
+      const numbers = validScans.map((s) => s.tracking_number);
+      const weightPart = totalWeightLabel !== "—" ? ` (${totalWeightLabel} lbs)` : "";
+      const errorPart =
+         errorCount > 0 ? `\n${errorCount} unresolved scan(s) will not be sent.` : "";
+
       Alert.alert(
          "Confirm Reception",
          dispatchId != null
-            ? `Receive ${numbers.length} parcels for Dispatch #${dispatchId}?${surplusCount > 0 ? `\n(${surplusCount} not expected in this dispatch)` : ""}`
-            : `Receive ${numbers.length} scanned parcels?`,
+            ? `Receive ${numbers.length} parcels${weightPart} for Dispatch #${dispatchId}?${errorPart}`
+            : `Receive ${numbers.length} scanned parcels${weightPart}?${errorPart}`,
          [
             { text: "Cancel", style: "cancel" },
             { text: "Receive", onPress: () => receiveMutation.mutate(numbers) },
          ],
       );
+   };
+
+   const openSheet = (tab: ListTab): void => {
+      setListTab(tab);
+      setShowList(true);
    };
 
    if (!permission) return <View style={styles.container} />;
@@ -277,12 +574,10 @@ export default function ReceiveScanner() {
 
    return (
       <View style={styles.container}>
-         <StatusBar barStyle="light-content" translucent />
+         <StatusBar barStyle={chrome.statusBarStyle} />
 
-         {/* Flash overlay */}
          <Animated.View pointerEvents="none" style={[styles.flashOverlay, { opacity: flashAnim }]} />
 
-         {/* Status banner */}
          <Animated.View
             style={[
                styles.statusBanner,
@@ -305,7 +600,6 @@ export default function ReceiveScanner() {
             barcodeScannerSettings={{ barcodeTypes: ["qr", "code128", "code39", "ean13", "pdf417"] }}
          />
 
-         {/* Overlay mask */}
          <View style={styles.overlay} pointerEvents="none">
             <View style={styles.overlayTop} />
             <View style={styles.overlayMiddle}>
@@ -333,23 +627,22 @@ export default function ReceiveScanner() {
             <View style={styles.overlayBottom} />
          </View>
 
-         {/* Top bar */}
          <View style={styles.topBar}>
-            <BlurView intensity={60} tint="dark" style={[styles.topBarBlur, { paddingTop: insets.top + 8 }]}>
+            <BlurView intensity={60} tint={chrome.blurTint} style={[styles.topBarBlur, { paddingTop: insets.top + 8 }]}>
                <View style={styles.topBarRow}>
                   <TouchableOpacity
                      style={styles.iconBtn}
                      onPress={() => (router.canGoBack() ? router.back() : router.replace("/dispatches" as any))}
                   >
-                     <Ionicons name="close" size={24} color="#fff" />
+                     <Ionicons name="close" size={24} color={chrome.chromeFg} />
                   </TouchableOpacity>
                   <View style={styles.topBarCenter}>
                      <Text style={styles.topBarTitle}>
                         {dispatchId != null ? `Dispatch #${dispatchId}` : "Receive Parcels"}
                      </Text>
-                     <View style={[styles.modeBadge, { backgroundColor: "rgba(34,197,94,0.25)" }]}>
-                        <Ionicons name="cloud-download" size={12} color="#fff" />
-                        <Text style={styles.modeBadgeText}>
+                     <View style={[styles.modeBadge, { backgroundColor: Colors.greenDim }]}>
+                        <Ionicons name="cloud-download" size={12} color={Colors.green} />
+                        <Text style={[styles.modeBadgeText, { color: Colors.green }]}>
                            {dispatchId != null ? "RECEIVE DISPATCH" : "SMART RECEIVE"}
                         </Text>
                      </View>
@@ -358,42 +651,44 @@ export default function ReceiveScanner() {
                      style={[styles.iconBtn, torch && styles.iconBtnActive]}
                      onPress={() => setTorch(!torch)}
                   >
-                     <Ionicons name={torch ? "flash" : "flash-outline"} size={20} color={torch ? "#000000" : "#fff"} />
+                     <Ionicons
+                        name={torch ? "flash" : "flash-outline"}
+                        size={20}
+                        color={torch ? Colors.bg : chrome.chromeFg}
+                     />
                   </TouchableOpacity>
                </View>
             </BlurView>
          </View>
 
-         {/* Bottom panel */}
          <View style={styles.bottomArea}>
-            <BlurView intensity={70} tint="dark" style={[styles.bottomBlur, { paddingBottom: insets.bottom + 12 }]}>
-               {/* Progress / stats */}
-               <TouchableOpacity
-                  style={styles.statsCard}
-                  activeOpacity={0.85}
-                  onPress={() => {
-                     setListTab("scanned");
-                     setShowList(true);
-                  }}
-                  disabled={scans.length === 0 && pendingParcels.length === 0}
-               >
-                  <View style={styles.statItem}>
-                     <Text style={styles.statVal}>{scans.length}</Text>
-                     <Text style={styles.statLab}>Scanned</Text>
-                  </View>
+            <BlurView intensity={70} tint={chrome.blurTint} style={[styles.bottomBlur, { paddingBottom: insets.bottom + 12 }]}>
+               <View style={styles.statsCard}>
+                  <TouchableOpacity style={styles.statItem} activeOpacity={0.85} onPress={() => openSheet("valid")}>
+                     <Text style={styles.statVal}>{validCount}</Text>
+                     <Text style={styles.statLab}>Parcels</Text>
+                  </TouchableOpacity>
+
+                  <View style={styles.statDivider} />
+
+                  <TouchableOpacity style={styles.statItem} activeOpacity={0.85} onPress={() => openSheet("valid")}>
+                     <Text style={[styles.statVal, styles.statValWeight]} numberOfLines={1}>
+                        {totalWeightLabel}
+                     </Text>
+                     <Text style={styles.statLab}>lbs</Text>
+                  </TouchableOpacity>
+
                   {dispatchId != null && (
                      <>
                         <View style={styles.statDivider} />
                         <TouchableOpacity
                            style={styles.statItem}
-                           onPress={() => {
-                              setListTab("pending");
-                              setShowList(true);
-                           }}
-                           disabled={pendingParcels.length === 0}
+                           activeOpacity={0.85}
+                           onPress={() => openSheet("pending")}
+                           disabled={pendingParcels.length === 0 && !loadingExpected}
                         >
                            {loadingExpected ? (
-                              <ActivityIndicator size="small" color="#fff" />
+                              <ActivityIndicator size="small" color={chrome.chromeFg} />
                            ) : (
                               <Text
                                  style={[
@@ -406,51 +701,54 @@ export default function ReceiveScanner() {
                            )}
                            <Text style={styles.statLab}>Pending</Text>
                         </TouchableOpacity>
-                        <View style={styles.statDivider} />
-                        <View style={styles.statItem}>
-                           <Text
-                              style={[
-                                 styles.statVal,
-                                 { color: surplusCount > 0 ? Colors.amber : "rgba(255,255,255,0.4)" },
-                              ]}
-                           >
-                              {surplusCount}
-                           </Text>
-                           <Text style={styles.statLab}>Surplus</Text>
-                        </View>
                      </>
                   )}
-                  {(scans.length > 0 || pendingParcels.length > 0) && (
-                     <View style={styles.viewListBtn}>
-                        <Text style={styles.viewListText}>View</Text>
-                        <Ionicons name="chevron-up" size={13} color="#FFFFFF" />
-                     </View>
-                  )}
-               </TouchableOpacity>
 
-               {/* Send CTA */}
+                  <View style={styles.statDivider} />
+                  <TouchableOpacity
+                     style={styles.statItem}
+                     activeOpacity={0.85}
+                     onPress={() => openSheet("errors")}
+                     disabled={errorCount === 0}
+                  >
+                     <Text style={[styles.statVal, { color: errorCount > 0 ? Colors.red : chrome.chromeMuted }]}>
+                        {errorCount}
+                     </Text>
+                     <Text style={styles.statLab}>Errors</Text>
+                  </TouchableOpacity>
+
+                  {(validCount > 0 || errorCount > 0 || pendingParcels.length > 0) && (
+                     <TouchableOpacity style={styles.viewListBtn} onPress={() => openSheet("valid")}>
+                        <Text style={styles.viewListText}>View</Text>
+                        <Ionicons name="chevron-up" size={13} color={chrome.chromeFg} />
+                     </TouchableOpacity>
+                  )}
+               </View>
+
                <TouchableOpacity
-                  style={[styles.sendBtn, (scans.length === 0 || receiveMutation.isPending) && { opacity: 0.5 }]}
+                  style={[styles.sendBtn, (validCount === 0 || receiveMutation.isPending) && { opacity: 0.5 }]}
                   onPress={handleSend}
-                  disabled={scans.length === 0 || receiveMutation.isPending}
+                  disabled={validCount === 0 || receiveMutation.isPending}
                >
                   {receiveMutation.isPending ? (
-                     <ActivityIndicator color="#000000" />
+                     <ActivityIndicator color={Colors.primaryText} />
                   ) : (
                      <>
-                        <Ionicons name="cloud-upload" size={20} color="#000000" />
+                        <Ionicons name="cloud-upload" size={20} color={Colors.primaryText} />
                         <Text style={styles.sendBtnText}>
-                           Receive {scans.length > 0 ? `${scans.length} ` : ""}Parcels
+                           Receive {validCount > 0 ? `${validCount} ` : ""}Parcels
+                           {totalWeightLabel !== "—" ? ` · ${totalWeightLabel} lbs` : ""}
                         </Text>
                      </>
                   )}
                </TouchableOpacity>
 
-               <Text style={styles.hintText}>Scans are kept on device until you send them to the server.</Text>
+               <Text style={styles.hintText}>
+                  Only valid parcels are sent. Errors stay on device until you dismiss them.
+               </Text>
             </BlurView>
          </View>
 
-         {/* Scanned list sheet */}
          <Modal visible={showList} animationType="slide" transparent onRequestClose={() => setShowList(false)}>
             <View style={styles.sheetWrap}>
                <Pressable style={styles.sheetBackdrop} onPress={() => setShowList(false)} />
@@ -462,20 +760,20 @@ export default function ReceiveScanner() {
                      </Text>
                      <View style={{ flex: 1 }} />
                      <TouchableOpacity style={styles.sheetCloseBtn} onPress={() => setShowList(false)}>
-                        <Ionicons name="close" size={18} color="#FFFFFF" />
+                        <Ionicons name="close" size={18} color={Colors.textPrimary} />
                      </TouchableOpacity>
                   </View>
 
-                  {dispatchId != null && (
-                     <View style={styles.sheetTabs}>
-                        <TouchableOpacity
-                           style={[styles.sheetTab, listTab === "scanned" && styles.sheetTabActive]}
-                           onPress={() => setListTab("scanned")}
-                        >
-                           <Text style={[styles.sheetTabText, listTab === "scanned" && styles.sheetTabTextActive]}>
-                              Scanned ({scans.length})
-                           </Text>
-                        </TouchableOpacity>
+                  <View style={styles.sheetTabs}>
+                     <TouchableOpacity
+                        style={[styles.sheetTab, listTab === "valid" && styles.sheetTabActive]}
+                        onPress={() => setListTab("valid")}
+                     >
+                        <Text style={[styles.sheetTabText, listTab === "valid" && styles.sheetTabTextActive]}>
+                           Valid ({validCount})
+                        </Text>
+                     </TouchableOpacity>
+                     {dispatchId != null && (
                         <TouchableOpacity
                            style={[styles.sheetTab, listTab === "pending" && styles.sheetTabActive]}
                            onPress={() => setListTab("pending")}
@@ -490,15 +788,28 @@ export default function ReceiveScanner() {
                               Pending ({pendingParcels.length})
                            </Text>
                         </TouchableOpacity>
-                     </View>
-                  )}
+                     )}
+                     <TouchableOpacity
+                        style={[styles.sheetTab, listTab === "errors" && styles.sheetTabActive]}
+                        onPress={() => setListTab("errors")}
+                     >
+                        <Text
+                           style={[
+                              styles.sheetTabText,
+                              listTab === "errors" && styles.sheetTabTextActive,
+                              errorCount > 0 && { color: Colors.red },
+                           ]}
+                        >
+                           Errors ({errorCount})
+                        </Text>
+                     </TouchableOpacity>
+                  </View>
 
                   {listTab === "pending" && dispatchId != null ? (
                      <FlatList
                         data={pendingParcels}
                         keyExtractor={(item) => item.id?.toString() || item.tracking_number}
                         style={{ maxHeight: 400 }}
-                        ItemSeparatorComponent={() => <View style={styles.sheetDivider} />}
                         ListEmptyComponent={
                            <View style={styles.sheetEmpty}>
                               <Ionicons name="checkmark-done" size={32} color={Colors.green} />
@@ -506,74 +817,116 @@ export default function ReceiveScanner() {
                            </View>
                         }
                         renderItem={({ item }) => (
-                           <View style={styles.scanRow}>
-                              <View style={[styles.scanIconWrap, { backgroundColor: "rgba(245,158,11,0.15)" }]}>
-                                 <Ionicons name="time-outline" size={16} color={Colors.amber} />
-                              </View>
-                              <View style={{ flex: 1 }}>
-                                 <Text style={styles.scanHbl} numberOfLines={1}>
-                                    {item.tracking_number}
-                                 </Text>
-                                 <Text style={styles.scanSub} numberOfLines={1}>
-                                    {[item.description, item.weight ? `${item.weight} lbs` : null, item.agency?.name]
-                                       .filter(Boolean)
-                                       .join(" • ") || "No description"}
-                                 </Text>
-                              </View>
+                           <LumaListRow
+                              title={item.tracking_number || item.hbl}
+                              subtitle={
+                                 [
+                                    extractParcelDescription(item),
+                                    extractParcelWeight(item) ? `${extractParcelWeight(item)} lbs` : null,
+                                    extractAgencyName(item),
+                                 ]
+                                    .filter(Boolean)
+                                    .join(" · ") || "Pending scan"
+                              }
+                              icon="time-outline"
+                              avatarTone="soft"
+                              avatarColor={Colors.amber}
+                              avatarBackground="rgba(245,158,11,0.15)"
+                              trailingIcon={null}
+                           />
+                        )}
+                     />
+                  ) : listTab === "errors" ? (
+                     <FlatList
+                        data={errorScans}
+                        keyExtractor={(item) => `${item.tracking_number}-${item.error_reason ?? "err"}`}
+                        style={{ maxHeight: 400 }}
+                        ListEmptyComponent={
+                           <View style={styles.sheetEmpty}>
+                              <Ionicons name="checkmark-circle-outline" size={32} color={Colors.green} />
+                              <Text style={styles.sheetEmptyText}>No scan errors</Text>
                            </View>
+                        }
+                        renderItem={({ item }) => (
+                           <LumaListRow
+                              title={item.tracking_number}
+                              subtitle={errorReasonLabel(item.error_reason)}
+                              icon="alert-circle-outline"
+                              avatarTone="soft"
+                              avatarColor={Colors.red}
+                              avatarBackground={Colors.redDim}
+                              trailing={
+                                 <TouchableOpacity
+                                    onPress={() => removeScanItem(item.tracking_number)}
+                                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                 >
+                                    <Ionicons name="trash-outline" size={18} color={Colors.red} />
+                                 </TouchableOpacity>
+                              }
+                           />
                         )}
                      />
                   ) : (
                      <FlatList
-                        data={scans}
+                        data={validScans}
                         keyExtractor={(item) => item.tracking_number}
                         style={{ maxHeight: 400 }}
-                        ItemSeparatorComponent={() => <View style={styles.sheetDivider} />}
                         ListEmptyComponent={
                            <View style={styles.sheetEmpty}>
                               <Ionicons name="qr-code-outline" size={32} color="rgba(255,255,255,0.3)" />
-                              <Text style={styles.sheetEmptyText}>No parcels scanned yet</Text>
+                              <Text style={styles.sheetEmptyText}>No valid parcels scanned yet</Text>
                            </View>
                         }
-                        renderItem={({ item }) => (
-                           <View style={styles.scanRow}>
-                              <View
-                                 style={[
-                                    styles.scanIconWrap,
-                                    item.expected === false && { backgroundColor: "rgba(245,158,11,0.15)" },
-                                 ]}
-                              >
-                                 <Ionicons
-                                    name={item.expected === false ? "help-circle-outline" : "qr-code-outline"}
-                                    size={16}
-                                    color={item.expected === false ? Colors.amber : Colors.green}
-                                 />
-                              </View>
-                              <View style={{ flex: 1 }}>
-                                 <Text style={styles.scanHbl} numberOfLines={1}>
-                                    {item.tracking_number}
-                                 </Text>
-                                 <Text style={styles.scanSub} numberOfLines={1}>
-                                    {item.expected === false
-                                       ? "Not in this dispatch"
-                                       : [item.description, item.weight ? `${item.weight} lbs` : null, item.agency_name]
-                                            .filter(Boolean)
-                                            .join(" • ") ||
-                                         new Date(item.scanned_at).toLocaleTimeString([], {
-                                            hour: "2-digit",
-                                            minute: "2-digit",
-                                         })}
-                                 </Text>
-                              </View>
-                              <TouchableOpacity
-                                 style={styles.scanRemoveBtn}
-                                 onPress={() => removeScanItem(item.tracking_number)}
-                                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                              >
-                                 <Ionicons name="trash-outline" size={17} color={Colors.red} />
-                              </TouchableOpacity>
-                           </View>
-                        )}
+                        ListHeaderComponent={
+                           validCount > 0
+                              ? () => (
+                                   <Text style={styles.sheetSummary}>
+                                      {validCount} parcels ·{" "}
+                                      {totalWeightLabel === "—" ? "no weight" : `${totalWeightLabel} lbs`}
+                                   </Text>
+                                )
+                              : undefined
+                        }
+                        renderItem={({ item }) => {
+                           const manifest = manifestByTracking.get(item.tracking_number);
+                           const weight = item.weight || extractParcelWeight(manifest);
+                           const agency =
+                              item.agency_name || extractAgencyName(manifest) || undefined;
+                           const description = item.description || extractParcelDescription(manifest);
+                           return (
+                              <LumaListRow
+                                 title={item.tracking_number}
+                                 subtitle={
+                                    [description, weight ? `${weight} lbs` : null]
+                                       .filter(Boolean)
+                                       .join(" · ") ||
+                                    new Date(item.scanned_at).toLocaleTimeString([], {
+                                       hour: "2-digit",
+                                       minute: "2-digit",
+                                    })
+                                 }
+                                 footer={
+                                    agency ? (
+                                       <Text style={{ fontSize: 12, fontWeight: "600", color: Colors.textSecondary }}>
+                                          {agency}
+                                       </Text>
+                                    ) : null
+                                 }
+                                 icon="qr-code-outline"
+                                 avatarTone="soft"
+                                 avatarColor={Colors.green}
+                                 avatarBackground={Colors.greenDim}
+                                 trailing={
+                                    <TouchableOpacity
+                                       onPress={() => removeScanItem(item.tracking_number)}
+                                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                    >
+                                       <Ionicons name="trash-outline" size={18} color={Colors.red} />
+                                    </TouchableOpacity>
+                                 }
+                              />
+                           );
+                        }}
                      />
                   )}
                </View>
@@ -583,13 +936,18 @@ export default function ReceiveScanner() {
    );
 }
 
-function makeStyles(Colors: AppColors) {
+function makeStyles(Colors: AppColors, chrome: ReturnType<typeof useScannerChrome>) {
    return StyleSheet.create({
-      container: { flex: 1, backgroundColor: "#000" },
+      container: { flex: 1, backgroundColor: chrome.containerBg },
       camera: { flex: 1 },
-      flashOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "#fff", zIndex: 30 },
+      flashOverlay: { ...StyleSheet.absoluteFill, backgroundColor: "#fff", zIndex: 30 },
       permWrap: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: Colors.bg, gap: 16 },
-      permBtn: { backgroundColor: Colors.primary, paddingHorizontal: 30, paddingVertical: 15, borderRadius: 999 },
+      permBtn: {
+         backgroundColor: Colors.primary,
+         paddingHorizontal: 30,
+         paddingVertical: 15,
+         borderRadius: Radius.control,
+      },
       permBtnText: { color: Colors.primaryText, fontWeight: "800" },
 
       statusBanner: {
@@ -606,7 +964,7 @@ function makeStyles(Colors: AppColors) {
       },
       statusBannerText: { color: "#fff", fontWeight: "800", fontSize: 14, textAlign: "center" },
 
-      overlay: { ...StyleSheet.absoluteFillObject },
+      overlay: { ...StyleSheet.absoluteFill },
       overlayTop: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)" },
       overlayMiddle: { flexDirection: "row", height: SCAN_SIZE },
       overlaySide: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)" },
@@ -626,7 +984,7 @@ function makeStyles(Colors: AppColors) {
          paddingVertical: 12,
       },
       topBarCenter: { alignItems: "center" },
-      topBarTitle: { color: "#fff", fontSize: 17, fontWeight: "800" },
+      topBarTitle: { color: chrome.chromeFg, fontSize: 17, fontWeight: "800" },
       modeBadge: {
          flexDirection: "row",
          alignItems: "center",
@@ -636,64 +994,65 @@ function makeStyles(Colors: AppColors) {
          marginTop: 4,
          gap: 4,
       },
-      modeBadgeText: { color: "#fff", fontSize: 10, fontWeight: "800", letterSpacing: 0.6 },
+      modeBadgeText: { fontSize: 10, fontWeight: "800", letterSpacing: 0.6 },
       iconBtn: {
          width: 44,
          height: 44,
          borderRadius: 999,
-         backgroundColor: "rgba(255,255,255,0.15)",
+         backgroundColor: chrome.iconBtnBg,
          alignItems: "center",
          justifyContent: "center",
       },
-      iconBtnActive: { backgroundColor: "#FFFFFF" },
+      iconBtnActive: { backgroundColor: Colors.primary },
 
       bottomArea: { position: "absolute", bottom: 0, left: 0, right: 0, zIndex: 20 },
       bottomBlur: { overflow: "hidden", padding: Spacing.md, gap: 10 },
       statsCard: {
          flexDirection: "row",
          alignItems: "center",
-         backgroundColor: "rgba(255,255,255,0.08)",
+         backgroundColor: chrome.panelBg,
          borderWidth: 1,
-         borderColor: "rgba(255,255,255,0.1)",
+         borderColor: chrome.panelBorder,
          borderRadius: Radius.md,
          paddingVertical: 12,
-         paddingHorizontal: Spacing.md,
+         paddingHorizontal: Spacing.sm,
       },
-      statItem: { flex: 1, alignItems: "center" },
-      statVal: { fontSize: 22, fontWeight: "900", color: "#fff" },
+      statItem: { flex: 1, alignItems: "center", minWidth: 0 },
+      statVal: { fontSize: 20, fontWeight: "900", color: chrome.chromeFg },
+      statValWeight: { fontSize: 18 },
       statLab: {
-         fontSize: 10,
-         color: "rgba(255,255,255,0.55)",
+         fontSize: 9,
+         color: chrome.chromeMuted,
          fontWeight: "700",
          textTransform: "uppercase",
          marginTop: 2,
       },
-      statDivider: { width: 1, height: 30, backgroundColor: "rgba(255,255,255,0.12)" },
+      statDivider: { width: 1, height: 30, backgroundColor: chrome.panelBorder },
       viewListBtn: {
          flexDirection: "row",
          alignItems: "center",
          gap: 3,
-         backgroundColor: "rgba(255,255,255,0.14)",
-         paddingHorizontal: 12,
+         backgroundColor: chrome.panelBg,
+         paddingHorizontal: 10,
          paddingVertical: 7,
          borderRadius: Radius.full,
+         marginLeft: 4,
       },
-      viewListText: { fontSize: 12, fontWeight: "700", color: "#FFFFFF" },
+      viewListText: { fontSize: 12, fontWeight: "700", color: chrome.chromeFg },
       sendBtn: {
          flexDirection: "row",
          alignItems: "center",
          justifyContent: "center",
          gap: 10,
          backgroundColor: Colors.primary,
-         borderRadius: 999,
+         borderRadius: Radius.control,
          paddingVertical: 16,
       },
-      sendBtnText: { color: Colors.primaryText, fontSize: 16, fontWeight: "700" },
-      hintText: { fontSize: 11, color: "rgba(255,255,255,0.45)", textAlign: "center", fontWeight: "500" },
+      sendBtnText: { color: Colors.primaryText, fontSize: 15, fontWeight: "700" },
+      hintText: { fontSize: 11, color: chrome.chromeMuted, textAlign: "center", fontWeight: "500" },
 
-      /* sheet */
       sheetWrap: { flex: 1, justifyContent: "flex-end" },
-      sheetBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.6)" },
+      sheetBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.45)" },
       sheet: {
          backgroundColor: Colors.card,
          borderTopLeftRadius: 24,
@@ -705,50 +1064,37 @@ function makeStyles(Colors: AppColors) {
          width: 40,
          height: 4,
          borderRadius: 2,
-         backgroundColor: "rgba(255,255,255,0.2)",
+         backgroundColor: Colors.cardBorder,
          alignSelf: "center",
          marginBottom: 14,
       },
       sheetHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 10 },
       sheetTitle: { fontSize: 17, fontWeight: "800", color: Colors.textPrimary },
+      sheetSummary: {
+         fontSize: 12,
+         fontWeight: "600",
+         color: Colors.textMuted,
+         marginBottom: 8,
+         paddingHorizontal: 4,
+      },
       sheetTabs: {
          flexDirection: "row",
-         backgroundColor: "rgba(255,255,255,0.07)",
+         backgroundColor: Colors.elevated,
          borderRadius: Radius.full,
          padding: 3,
          marginBottom: 10,
       },
       sheetTab: { flex: 1, paddingVertical: 8, borderRadius: Radius.full, alignItems: "center" },
-      sheetTabActive: { backgroundColor: "rgba(255,255,255,0.15)" },
-      sheetTabText: { fontSize: 13, fontWeight: "700", color: "rgba(255,255,255,0.5)" },
-      sheetTabTextActive: { color: "#FFFFFF" },
+      sheetTabActive: { backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.cardBorder },
+      sheetTabText: { fontSize: 12, fontWeight: "700", color: Colors.textMuted },
+      sheetTabTextActive: { color: Colors.textPrimary },
       sheetEmpty: { alignItems: "center", paddingVertical: 32, gap: 10 },
-      sheetEmptyText: { fontSize: 13, fontWeight: "600", color: "rgba(255,255,255,0.5)" },
+      sheetEmptyText: { fontSize: 13, fontWeight: "600", color: Colors.textMuted },
       sheetCloseBtn: {
          width: 32,
          height: 32,
          borderRadius: 16,
-         backgroundColor: "rgba(255,255,255,0.1)",
-         alignItems: "center",
-         justifyContent: "center",
-      },
-      sheetDivider: { height: 1, backgroundColor: "rgba(255,255,255,0.07)" },
-      scanRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
-      scanIconWrap: {
-         width: 34,
-         height: 34,
-         borderRadius: Radius.sm,
-         backgroundColor: "rgba(34,197,94,0.12)",
-         alignItems: "center",
-         justifyContent: "center",
-      },
-      scanHbl: { fontSize: 14, fontWeight: "700", color: Colors.textPrimary, letterSpacing: 0.4 },
-      scanSub: { fontSize: 11, color: "rgba(255,255,255,0.45)", fontWeight: "500", marginTop: 2 },
-      scanRemoveBtn: {
-         width: 34,
-         height: 34,
-         borderRadius: Radius.sm,
-         backgroundColor: "rgba(239,68,68,0.12)",
+         backgroundColor: Colors.elevated,
          alignItems: "center",
          justifyContent: "center",
       },

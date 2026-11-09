@@ -17,6 +17,8 @@ import {
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { Spacing, Radius, Shadows } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
+import { useScannerChrome } from "../../hooks/useScannerChrome";
+import { AppColors } from "../../constants/theme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { TrackingResponse } from "../../data/types";
 import { useScanLookup } from "../../hooks/useTracking";
@@ -24,93 +26,143 @@ import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { BlurView } from "expo-blur";
-import { getEventLabel, getEventStatusKey, getLatestEvent } from "../../lib/tracking-events";
+import { getEventLabel, getEventStatusKey, getLatestEvent, formatEventTimestamp } from "../../lib/tracking-events";
+import { getStatusConfig } from "../../constants/status";
+import { formatCityProvince, formatPersonName, resolvePlaceName } from "../../lib/person";
 
 const { width } = Dimensions.get("window");
-const SCAN_SIZE = width * 0.7; // Exact match with delivery.tsx
+const SCAN_SIZE = width * 0.7;
+
+function placeLabel(value: unknown): string {
+   if (value == null) return "";
+   if (typeof value === "string") return value;
+   if (typeof value === "object" && value !== null && "name" in value) {
+      const name = (value as { name?: unknown }).name;
+      return typeof name === "string" ? name : "";
+   }
+   return "";
+}
 
 /* ───────────────────────── Result Card ───────────────────────── */
 function ScanResult({ tracking, onScanAgain }: { tracking: TrackingResponse; onScanAgain: () => void }) {
    const router = useRouter();
    const { Colors } = useTheme();
-   const styles = useStyles(Colors);
+   const styles = makeModalStyles(Colors);
 
-   const status_config: any = {
-      in_transit: { label: "In Transit", color: Colors.cyan, dimColor: Colors.cyanDim, icon: "airplane" },
-      delivered: { label: "Delivered", color: Colors.green, dimColor: Colors.greenDim, icon: "checkmark-circle" },
-   };
    const parcel = tracking.parcels[0];
    const lastEvent = getLatestEvent(parcel.events || []);
-   const statusKey = getEventStatusKey(lastEvent, (parcel as any).status);
-   const configKey = statusKey === "DELIVERED" ? "delivered" : "in_transit";
-   const config = status_config[configKey] || status_config["in_transit"];
+   const statusKey = getEventStatusKey(lastEvent, (parcel as any).status || tracking.status);
+   const config = getStatusConfig(statusKey);
+   const statusLabel = (lastEvent ? getEventLabel(lastEvent) : null) || config.label;
+   const trackingNumber = parcel.hbl || parcel.tracking_number || "";
+   const agencyName =
+      typeof tracking.agency === "object" ? (tracking.agency as any)?.name : tracking.agency || "--";
+   const city = resolvePlaceName(tracking.city) || placeLabel(tracking.city);
+   const province = resolvePlaceName(tracking.province) || placeLabel(tracking.province);
+   const destination = [city, province].filter(Boolean).join(", ") || "--";
+   const receiver = tracking.order?.receiver;
+   const receiverName = formatPersonName(receiver);
+   const receiverLocation = formatCityProvince(receiver);
+   const weight = parcel.weight || tracking.weight;
+   const updatedLabel = lastEvent ? formatEventTimestamp(lastEvent) : null;
 
-   const scale = useRef(new Animated.Value(0.85)).current;
+   const detailRows = [
+      { label: "Weight", value: weight ? `${weight} lbs` : "--", icon: "scale-outline" },
+      { label: "Destination", value: destination, icon: "location-outline" },
+   ].filter((row) => row.value && row.value !== "--");
+
+   const scale = useRef(new Animated.Value(0.92)).current;
    const opacity = useRef(new Animated.Value(0)).current;
 
    useEffect(() => {
       Animated.parallel([
          Animated.spring(scale, { toValue: 1, useNativeDriver: true, tension: 65, friction: 8 }),
-         Animated.timing(opacity, { toValue: 1, duration: 300, useNativeDriver: true }),
+         Animated.timing(opacity, { toValue: 1, duration: 280, useNativeDriver: true }),
       ]).start();
    }, []);
 
    return (
       <Animated.View style={[styles.resultCard, { transform: [{ scale }], opacity }]}>
-         <View style={[styles.resultIconWrap, { backgroundColor: Colors.greenDim }]}>
-            <Ionicons name="checkmark-circle" size={34} color={Colors.green} />
-         </View>
-         <Text style={[styles.resultFoundText, { color: Colors.green }]}>PACKAGE FOUND</Text>
-         <Text style={styles.resultTitle} numberOfLines={2}>
-            {parcel.description}
-         </Text>
-         <Text style={styles.resultTracking}>{parcel.hbl}</Text>
-
-         <View style={[styles.resultStatusBadge, { backgroundColor: config.dimColor }]}>
-            <Ionicons name={config.icon as any} size={14} color={config.color} />
-            <Text style={[styles.resultStatusText, { color: config.color }]}>
-               {lastEvent ? getEventLabel(lastEvent) : config.label}
-            </Text>
-         </View>
-
-         <View style={styles.resultMeta}>
-            <View style={styles.resultMetaItem}>
-               <Text style={styles.resultMetaLabel}>AGENCY</Text>
-               <Text style={styles.resultMetaValue}>{tracking.agency}</Text>
-            </View>
-            <View style={styles.resultMetaArrow}>
-               <Ionicons name="airplane" size={14} color={Colors.cyan} />
-            </View>
-            <View style={[styles.resultMetaItem, { alignItems: "flex-end" }]}>
-               <Text style={styles.resultMetaLabel}>DESTINATION</Text>
-               <Text style={styles.resultMetaValue}>
-                  {typeof tracking.city === "object" ? tracking.city?.name : tracking.city},{" "}
-                  {typeof tracking.province === "object" ? tracking.province?.name : tracking.province}
+         <View style={styles.resultHeader}>
+            {trackingNumber ? (
+               <Text style={styles.resultHbl} numberOfLines={1}>
+                  {trackingNumber}
                </Text>
+            ) : null}
+            {agencyName && agencyName !== "--" ? (
+               <Text style={styles.resultAgency} numberOfLines={1}>
+                  {agencyName}
+               </Text>
+            ) : null}
+         </View>
+
+         <View style={styles.resultHero}>
+            <View style={[styles.resultHeroIcon, { backgroundColor: config.color + "18" }]}>
+               <Ionicons name={config.icon as any} size={22} color={config.color} />
+            </View>
+            <View style={styles.resultHeroText}>
+               <Text style={[styles.resultHeroStatus, { color: config.color }]}>{statusLabel}</Text>
+               <Text style={styles.resultHeroDescription} numberOfLines={3}>
+                  {parcel.description || "Sin descripción"}
+               </Text>
+               {updatedLabel ? <Text style={styles.resultHeroUpdated}>Updated {updatedLabel}</Text> : null}
             </View>
          </View>
 
-         <View style={styles.resultWeightRow}>
-            <Ionicons name="scale-outline" size={16} color={Colors.textMuted} />
-            <Text style={styles.resultWeightLabel}>Weight</Text>
-            <Text style={styles.resultWeightValue}>{parcel.weight} kg</Text>
+         <View style={styles.resultDetails}>
+            {receiverName ? (
+               <>
+                  <View style={styles.resultPersonRow}>
+                     <View style={styles.resultPersonMain}>
+                        <Text style={styles.resultPersonRole}>Receiver</Text>
+                        <Text style={styles.resultPersonName} numberOfLines={2}>
+                           {receiverName}
+                        </Text>
+                        {receiverLocation ? (
+                           <Text style={styles.resultPersonMeta} numberOfLines={1}>
+                              {receiverLocation}
+                           </Text>
+                        ) : null}
+                     </View>
+                  </View>
+                  {detailRows.length > 0 ? <View style={styles.resultDivider} /> : null}
+               </>
+            ) : null}
+
+            {detailRows.map((row, index) => (
+               <View key={row.label}>
+                  {index > 0 ? <View style={styles.resultDividerInset} /> : null}
+                  <View style={styles.resultFactRow}>
+                     <View style={styles.resultFactLeft}>
+                        <Ionicons name={row.icon as any} size={14} color={Colors.textMuted} />
+                        <Text style={styles.resultFactLabel}>{row.label}</Text>
+                     </View>
+                     <Text style={styles.resultFactValue} numberOfLines={2}>
+                        {row.value}
+                     </Text>
+                  </View>
+               </View>
+            ))}
          </View>
 
          <View style={styles.resultActions}>
             <TouchableOpacity
                style={styles.resultViewBtn}
                activeOpacity={0.85}
-               onPress={() => router.push({ pathname: "/history/[id]", params: { id: parcel.hbl, returnTo: "scan" } })}
+               onPress={() =>
+                  router.push({
+                     pathname: "/history/[id]",
+                     params: { id: trackingNumber, returnTo: "scan" },
+                  })
+               }
             >
                <Text style={styles.resultViewText}>View Details</Text>
-               <View style={styles.viewIconCircle}>
-                  <Ionicons name="arrow-forward" size={18} color={Colors.primary} />
-               </View>
+               <Ionicons name="chevron-forward" size={18} color={Colors.primaryText} />
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.resultScanAgain} onPress={onScanAgain} activeOpacity={0.7}>
-               <Ionicons name="scan-outline" size={20} color={Colors.textSecondary} />
-               <Text style={styles.resultScanAgainText}>Scan Another Package</Text>
+               <Ionicons name="scan-outline" size={18} color={Colors.textSecondary} />
+               <Text style={styles.resultScanAgainText}>Scan another</Text>
             </TouchableOpacity>
          </View>
       </Animated.View>
@@ -132,7 +184,8 @@ export default function Scan() {
    const { data: trackingData, isLoading, error, isSuccess, isError } = useScanLookup(scannedId || "");
 
    const { Colors, Spacing, Radius, Shadows } = useTheme();
-   const styles = useStyles(Colors);
+   const chrome = useScannerChrome();
+   const styles = useStyles(Colors, chrome);
 
    const cooldownRef = useRef(false);
 
@@ -252,7 +305,7 @@ export default function Scan() {
 
    return (
       <View style={styles.container}>
-         <StatusBar barStyle="light-content" translucent />
+         <StatusBar barStyle={chrome.statusBarStyle} />
 
          <Animated.View pointerEvents="none" style={[styles.flashOverlay, { opacity: flashAnim }]} />
 
@@ -301,45 +354,49 @@ export default function Scan() {
                   <View style={styles.overlayBottom} />
                </View>
 
-               <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
-                  <View style={styles.topBarRow}>
-                     <TouchableOpacity style={styles.iconBtn} onPress={() => router.back()}>
-                        <Ionicons name="arrow-back" size={20} color="#fff" />
-                     </TouchableOpacity>
-                     <View style={styles.topBarCenter}>
-                        <Ionicons name="scan" size={16} color="#FFFFFF" />
-                        <Text style={styles.topBarTitle}>Package Scanner</Text>
+               <View style={styles.topBar}>
+                  <BlurView intensity={60} tint={chrome.blurTint} style={[styles.topBarBlur, { paddingTop: insets.top + 8 }]}>
+                     <View style={styles.topBarRow}>
+                        <TouchableOpacity style={styles.iconBtn} onPress={() => router.back()}>
+                           <Ionicons name="arrow-back" size={20} color={chrome.chromeFg} />
+                        </TouchableOpacity>
+                        <View style={styles.topBarCenter}>
+                           <Ionicons name="scan" size={16} color={chrome.chromeFg} />
+                           <Text style={styles.topBarTitle}>Package Scanner</Text>
+                        </View>
+                        <TouchableOpacity
+                           style={[styles.iconBtn, torch && styles.iconBtnActive]}
+                           onPress={() => setTorch((t) => !t)}
+                        >
+                           <Ionicons name={torch ? "flash" : "flash-outline"} size={20} color={torch ? Colors.bg : chrome.chromeFg} />
+                        </TouchableOpacity>
                      </View>
-                     <TouchableOpacity
-                        style={[styles.iconBtn, torch && styles.iconBtnActive]}
-                        onPress={() => setTorch((t) => !t)}
-                     >
-                        <Ionicons name={torch ? "flash" : "flash-outline"} size={20} color={torch ? "#000" : "#fff"} />
-                     </TouchableOpacity>
-                  </View>
+                  </BlurView>
                </View>
 
-               <View style={[styles.bottomArea, { paddingBottom: insets.bottom + 16 }]}>
-                  <Text style={styles.hint}>Align barcode or QR code within the frame</Text>
+               <View style={styles.bottomArea}>
+                  <BlurView intensity={70} tint={chrome.blurTint} style={[styles.bottomBlur, { paddingBottom: insets.bottom + 16 }]}>
+                     <Text style={styles.hint}>Align barcode or QR code within the frame</Text>
 
-                  <View style={styles.dividerRow}>
-                     <View style={styles.dividerLine} />
-                     <Text style={styles.dividerText}>OR</Text>
-                     <View style={styles.dividerLine} />
-                  </View>
+                     <View style={styles.dividerRow}>
+                        <View style={styles.dividerLine} />
+                        <Text style={styles.dividerText}>OR</Text>
+                        <View style={styles.dividerLine} />
+                     </View>
 
-                  <TouchableOpacity
-                     style={styles.manualBtn}
-                     activeOpacity={0.8}
-                     onPress={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(console.error);
-                        setShowManual(true);
-                     }}
-                  >
-                     <Ionicons name="create-outline" size={20} color="#FFFFFF" />
-                     <Text style={styles.manualBtnText}>Enter Tracking Manually</Text>
-                     <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.5)" />
-                  </TouchableOpacity>
+                     <TouchableOpacity
+                        style={styles.manualBtn}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(console.error);
+                           setShowManual(true);
+                        }}
+                     >
+                        <Ionicons name="create-outline" size={20} color={chrome.chromeFg} />
+                        <Text style={styles.manualBtnText}>Enter Tracking Manually</Text>
+                        <Ionicons name="chevron-forward" size={16} color={chrome.chromeMuted} />
+                     </TouchableOpacity>
+                  </BlurView>
                </View>
             </>
          )}
@@ -362,7 +419,7 @@ export default function Scan() {
                      <Ionicons name="search-outline" size={20} color={Colors.textMuted} />
                      <TextInput
                         style={styles.input}
-                        placeholder="e.g. CTE260200000V02"
+                        placeholder="e.g. CTE2602… or AEX2301…"
                         placeholderTextColor={Colors.textMuted}
                         value={manualInput}
                         onChangeText={setManualInput}
@@ -403,7 +460,7 @@ export default function Scan() {
 
          {foundPackage && (
             <View style={styles.resultOverlay}>
-               <BlurView intensity={50} tint="dark" style={StyleSheet.absoluteFill} />
+               <BlurView intensity={50} tint={chrome.blurTint} style={StyleSheet.absoluteFill} />
                <View style={styles.resultContent}>
                   <ScanResult tracking={foundPackage} onScanAgain={reset} />
                </View>
@@ -413,16 +470,9 @@ export default function Scan() {
    );
 }
 
-/* ─── Static styles (camera overlay — hardcoded, not theme-dependent) ─── */
-const staticStyles = StyleSheet.create({
-   container: { flex: 1, backgroundColor: "#000" },
-   camera: { flex: 1 },
-   flashOverlay: {
-      ...StyleSheet.absoluteFillObject,
-      backgroundColor: "#fff",
-      zIndex: 30,
-   },
-   overlay: { ...StyleSheet.absoluteFillObject, flexDirection: "column" },
+/* Viewfinder mask stays dark over the camera feed */
+const cameraMaskStyles = StyleSheet.create({
+   overlay: { ...StyleSheet.absoluteFill, flexDirection: "column" },
    overlayTop: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)" },
    overlayMiddle: { flexDirection: "row", height: SCAN_SIZE },
    overlaySide: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)" },
@@ -437,53 +487,8 @@ const staticStyles = StyleSheet.create({
    corner: { position: "absolute", width: 32, height: 32, zIndex: 2 },
    scanLine: { position: "absolute", left: 8, right: 8, height: 3, zIndex: 1 },
    scanLineInner: { flex: 1, height: 3, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.6)" },
-   topBar: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 10 },
-   topBarRow: {
-      flexDirection: "row",
-      justifyContent: "space-between",
-      alignItems: "center",
-      paddingHorizontal: Spacing.md,
-      paddingVertical: 14,
-   },
-   topBarCenter: { flexDirection: "row", alignItems: "center", gap: 8 },
-   topBarTitle: { fontSize: 17, fontWeight: "700", color: "#fff", letterSpacing: -0.3 },
-   iconBtn: {
-      width: 44,
-      height: 44,
-      borderRadius: 999,
-      backgroundColor: "rgba(255,255,255,0.15)",
-      alignItems: "center",
-      justifyContent: "center",
-   },
-   iconBtnActive: { backgroundColor: "#FFFFFF" },
-   bottomArea: {
-      position: "absolute",
-      bottom: 0,
-      left: 0,
-      right: 0,
-      paddingHorizontal: Spacing.lg,
-      alignItems: "center",
-      gap: 14,
-   },
-   hint: { fontSize: 14, color: "rgba(255,255,255,0.7)", fontWeight: "500", textAlign: "center" },
-   dividerRow: { flexDirection: "row", alignItems: "center", gap: 12, width: "60%" },
-   dividerLine: { flex: 1, height: 1, backgroundColor: "rgba(255,255,255,0.15)" },
-   dividerText: { fontSize: 12, color: "rgba(255,255,255,0.4)", fontWeight: "700" },
-   manualBtn: {
-      width: "100%",
-      borderRadius: 999,
-      overflow: "hidden",
-      backgroundColor: "rgba(255,255,255,0.15)",
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 10,
-      paddingVertical: 16,
-      paddingHorizontal: 20,
-   },
-   manualBtnText: { flex: 1, color: "#fff", fontSize: 15, fontWeight: "600" },
    loadingOverlay: {
-      ...StyleSheet.absoluteFillObject,
+      ...StyleSheet.absoluteFill,
       backgroundColor: "rgba(0,0,0,0.55)",
       alignItems: "center",
       justifyContent: "center",
@@ -494,6 +499,65 @@ const staticStyles = StyleSheet.create({
    modalWrap: { flex: 1, justifyContent: "flex-end" },
    modalDismiss: { flex: 1 },
 });
+
+function makeChromeStyles(C: AppColors, chrome: ReturnType<typeof useScannerChrome>) {
+   return StyleSheet.create({
+      container: { flex: 1, backgroundColor: chrome.containerBg },
+      camera: { flex: 1 },
+      flashOverlay: {
+         ...StyleSheet.absoluteFill,
+         backgroundColor: "#fff",
+         zIndex: 30,
+      },
+      topBar: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 10 },
+      topBarBlur: { overflow: "hidden" },
+      topBarRow: {
+         flexDirection: "row",
+         justifyContent: "space-between",
+         alignItems: "center",
+         paddingHorizontal: Spacing.md,
+         paddingVertical: 14,
+      },
+      topBarCenter: { flexDirection: "row", alignItems: "center", gap: 8 },
+      topBarTitle: { fontSize: 17, fontWeight: "700", color: chrome.chromeFg, letterSpacing: -0.3 },
+      iconBtn: {
+         width: 44,
+         height: 44,
+         borderRadius: 999,
+         backgroundColor: chrome.iconBtnBg,
+         alignItems: "center",
+         justifyContent: "center",
+      },
+      iconBtnActive: { backgroundColor: C.primary },
+      bottomArea: { position: "absolute", bottom: 0, left: 0, right: 0, zIndex: 10 },
+      bottomBlur: {
+         overflow: "hidden",
+         paddingHorizontal: Spacing.lg,
+         paddingTop: 14,
+         alignItems: "center",
+         gap: 14,
+      },
+      hint: { fontSize: 14, color: chrome.chromeMuted, fontWeight: "500", textAlign: "center" },
+      dividerRow: { flexDirection: "row", alignItems: "center", gap: 12, width: "60%" },
+      dividerLine: { flex: 1, height: 1, backgroundColor: chrome.panelBorder },
+      dividerText: { fontSize: 12, color: chrome.chromeMuted, fontWeight: "700" },
+      manualBtn: {
+         width: "100%",
+         borderRadius: 999,
+         overflow: "hidden",
+         backgroundColor: chrome.panelBg,
+         borderWidth: 1,
+         borderColor: chrome.panelBorder,
+         flexDirection: "row",
+         alignItems: "center",
+         justifyContent: "center",
+         gap: 10,
+         paddingVertical: 16,
+         paddingHorizontal: 20,
+      },
+      manualBtnText: { flex: 1, color: chrome.chromeFg, fontSize: 15, fontWeight: "600" },
+   });
+}
 
 /* ─── Theme-dependent styles ─────────────────────────────────────────── */
 function makeModalStyles(C: any) {
@@ -527,7 +591,7 @@ function makeModalStyles(C: any) {
       inputRow: {
          flexDirection: "row",
          alignItems: "center",
-         borderRadius: Radius.sm,
+         borderRadius: Radius.control,
          paddingHorizontal: 16,
          height: 56,
          borderWidth: 1,
@@ -538,7 +602,7 @@ function makeModalStyles(C: any) {
       },
       input: { flex: 1, fontSize: 16, fontWeight: "600", letterSpacing: 0.5, color: C.textPrimary },
       submitBtn: {
-         borderRadius: 999,
+         borderRadius: Radius.control,
          overflow: "hidden",
          flexDirection: "row",
          alignItems: "center",
@@ -551,72 +615,154 @@ function makeModalStyles(C: any) {
       submitText: { fontSize: 16, fontWeight: "700", color: C.primaryText },
       cancelBtn: { alignItems: "center", paddingVertical: 16 },
       cancelText: { fontSize: 14, fontWeight: "600", color: C.textSecondary },
-      resultOverlay: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", zIndex: 20 },
+      resultOverlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", zIndex: 20 },
       resultContent: { width: "100%", paddingHorizontal: Spacing.md },
       resultCard: {
-         borderRadius: Radius.md,
-         padding: Spacing.lg,
-         alignItems: "center",
-         gap: 6,
-         backgroundColor: C.card,
+         borderRadius: Radius.lg,
+         padding: Spacing.md,
+         gap: Spacing.sm,
+         backgroundColor: C.bg,
+         borderWidth: StyleSheet.hairlineWidth,
+         borderColor: C.cardBorder,
          ...Shadows.elevated,
       },
-      resultIconWrap: {
-         width: 72,
-         height: 72,
-         borderRadius: 999,
+      resultHeader: {
+         gap: 4,
+         marginBottom: 4,
+         alignItems: "center",
+      },
+      resultHbl: {
+         fontSize: 18,
+         fontWeight: "700",
+         color: C.textPrimary,
+         letterSpacing: -0.2,
+         textAlign: "center",
+      },
+      resultAgency: {
+         fontSize: 15,
+         fontWeight: "600",
+         color: C.textSecondary,
+         letterSpacing: -0.1,
+         textAlign: "center",
+      },
+      resultHero: {
+         flexDirection: "row",
+         alignItems: "flex-start",
+         gap: 14,
+         backgroundColor: C.card,
+         borderRadius: Radius.lg,
+         borderWidth: StyleSheet.hairlineWidth,
+         borderColor: C.cardBorder,
+         padding: Spacing.md,
+      },
+      resultHeroIcon: {
+         width: 44,
+         height: 44,
+         borderRadius: 22,
          alignItems: "center",
          justifyContent: "center",
-         marginBottom: 4,
       },
-      resultFoundText: { fontSize: 12, fontWeight: "700", letterSpacing: 1.5 },
-      resultTitle: { fontSize: 18, fontWeight: "700", textAlign: "center", letterSpacing: -0.3, color: C.textPrimary },
-      resultTracking: { fontSize: 13, fontWeight: "500", letterSpacing: 0.5, marginBottom: 4, color: C.textSecondary },
-      resultStatusBadge: {
+      resultHeroText: {
+         flex: 1,
+         minWidth: 0,
+         gap: 4,
+      },
+      resultHeroStatus: {
+         fontSize: 15,
+         fontWeight: "700",
+         letterSpacing: -0.2,
+      },
+      resultHeroDescription: {
+         fontSize: 16,
+         fontWeight: "400",
+         color: C.textPrimary,
+         lineHeight: 22,
+         letterSpacing: -0.2,
+      },
+      resultHeroUpdated: {
+         fontSize: 12,
+         fontWeight: "500",
+         color: C.textMuted,
+         marginTop: 2,
+      },
+      resultDetails: {
+         backgroundColor: C.card,
+         borderRadius: Radius.lg,
+         borderWidth: StyleSheet.hairlineWidth,
+         borderColor: C.cardBorder,
+         overflow: "hidden",
+      },
+      resultDivider: {
+         height: StyleSheet.hairlineWidth,
+         backgroundColor: C.cardBorder,
+      },
+      resultDividerInset: {
+         height: StyleSheet.hairlineWidth,
+         backgroundColor: C.cardBorder,
+         marginLeft: Spacing.md,
+      },
+      resultPersonRow: {
+         flexDirection: "row",
+         alignItems: "flex-start",
+         gap: 12,
+         paddingHorizontal: Spacing.md,
+         paddingVertical: 14,
+      },
+      resultPersonMain: {
+         flex: 1,
+         minWidth: 0,
+         gap: 2,
+      },
+      resultPersonRole: {
+         fontSize: 12,
+         fontWeight: "600",
+         color: C.textMuted,
+         letterSpacing: -0.08,
+         marginBottom: 2,
+      },
+      resultPersonName: {
+         fontSize: 17,
+         fontWeight: "600",
+         color: C.textPrimary,
+         letterSpacing: -0.2,
+      },
+      resultPersonMeta: {
+         fontSize: 13,
+         fontWeight: "400",
+         color: C.textSecondary,
+         marginTop: 2,
+      },
+      resultFactRow: {
+         flexDirection: "row",
+         alignItems: "flex-start",
+         justifyContent: "space-between",
+         gap: Spacing.md,
+         paddingHorizontal: Spacing.md,
+         paddingVertical: 12,
+      },
+      resultFactLeft: {
          flexDirection: "row",
          alignItems: "center",
          gap: 6,
-         paddingHorizontal: 14,
-         paddingVertical: 7,
-         borderRadius: 999,
-         marginBottom: 12,
+         width: 120,
       },
-      resultStatusText: { fontSize: 12, fontWeight: "700" },
-      resultMeta: {
-         flexDirection: "row",
-         alignItems: "center",
-         borderRadius: Radius.sm,
-         padding: Spacing.md,
-         width: "100%",
-         backgroundColor: C.elevated,
-      },
-      resultMetaItem: { flex: 1 },
-      resultMetaArrow: { paddingHorizontal: 10 },
-      resultMetaLabel: {
-         fontSize: 10,
-         fontWeight: "700",
-         letterSpacing: 1,
-         textTransform: "uppercase",
-         marginBottom: 3,
+      resultFactLabel: {
+         fontSize: 13,
          color: C.textMuted,
+         fontWeight: "500",
       },
-      resultMetaValue: { fontSize: 13, fontWeight: "600", color: C.textPrimary },
-      resultWeightRow: {
-         flexDirection: "row",
-         alignItems: "center",
-         width: "100%",
-         padding: Spacing.md,
-         borderRadius: Radius.sm,
-         gap: 8,
-         marginTop: 4,
-         backgroundColor: C.elevated,
+      resultFactValue: {
+         flex: 1,
+         fontSize: 15,
+         color: C.textPrimary,
+         fontWeight: "500",
+         textAlign: "right",
+         letterSpacing: -0.1,
       },
-      resultWeightLabel: { flex: 1, fontSize: 14, fontWeight: "500", color: C.textSecondary },
-      resultWeightValue: { fontSize: 16, fontWeight: "700", color: C.textPrimary },
-      resultActions: { gap: 12, width: "100%", marginTop: 20 },
+      resultActions: { gap: 4, width: "100%", marginTop: Spacing.xs },
       resultScanAgain: {
          width: "100%",
-         borderRadius: 999,
+         borderRadius: Radius.control,
          flexDirection: "row",
          alignItems: "center",
          justifyContent: "center",
@@ -627,26 +773,17 @@ function makeModalStyles(C: any) {
       resultScanAgainText: { fontSize: 14, fontWeight: "600", color: C.textSecondary },
       resultViewBtn: {
          width: "100%",
-         borderRadius: 999,
+         borderRadius: Radius.control,
          overflow: "hidden",
          flexDirection: "row",
          alignItems: "center",
          justifyContent: "center",
-         gap: 12,
+         gap: 6,
          paddingVertical: 16,
-         paddingHorizontal: 4,
+         paddingHorizontal: Spacing.md,
          backgroundColor: C.primary,
-         ...Shadows.elevated,
       },
       resultViewText: { fontSize: 16, fontWeight: "700", color: C.primaryText },
-      viewIconCircle: {
-         width: 32,
-         height: 32,
-         borderRadius: 999,
-         alignItems: "center",
-         justifyContent: "center",
-         backgroundColor: C.primaryText,
-      },
       permWrap: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: C.bg },
       permContent: { alignItems: "center", paddingHorizontal: 40, gap: 12 },
       permIcon: {
@@ -663,7 +800,7 @@ function makeModalStyles(C: any) {
       permBtn: {
          paddingHorizontal: 40,
          paddingVertical: 16,
-         borderRadius: 999,
+         borderRadius: Radius.control,
          marginTop: 8,
          backgroundColor: C.primary,
       },
@@ -672,6 +809,6 @@ function makeModalStyles(C: any) {
 }
 
 /* Merge helper so JSX can use one `styles` object */
-function useStyles(C: any) {
-   return { ...staticStyles, ...makeModalStyles(C) };
+function useStyles(C: AppColors, chrome: ReturnType<typeof useScannerChrome>) {
+   return { ...cameraMaskStyles, ...makeChromeStyles(C, chrome), ...makeModalStyles(C) };
 }

@@ -44,7 +44,7 @@ export default function TabLayout() {
         options={{
           title: 'Home',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'home' : 'home-outline'} size={22} color={color} />
+            <Ionicons name={focused ? 'home' : 'home-outline'} size={22} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -54,7 +54,7 @@ export default function TabLayout() {
         options={{
           title: 'Scan',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'qr-code' : 'qr-code-outline'} size={22} color={color} />
+            <Ionicons name={focused ? 'qr-code' : 'qr-code-outline'} size={22} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -63,7 +63,7 @@ export default function TabLayout() {
         options={{
           title: 'History',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'file-tray-full' : 'file-tray-full-outline'} size={22} color={color} />
+            <Ionicons name={focused ? 'file-tray-full' : 'file-tray-full-outline'} size={22} color={typeof color === 'string' ? color : undefined} />
           ),
         }}
       />
@@ -71,7 +71,11 @@ export default function TabLayout() {
       <Tabs.Screen
         name="settings"
         options={{
-          href: null,
+          // SDK 58+: href:null redirects away from the screen. Hide the tab
+          // button instead so Home can still navigate to Settings.
+          title: 'Settings',
+          tabBarButton: () => null,
+          tabBarItemStyle: { display: 'none', width: 0, flex: 0 },
         }}
       />
     </Tabs>

@@ -1,10 +1,11 @@
-import React, { useState, useRef } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   FlatList,
+  ScrollView,
   StatusBar,
   ActivityIndicator,
   RefreshControl,
@@ -23,6 +24,28 @@ import { Spacing, Radius, Shadows, AppColors } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import api from '../../services/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { LumaListRow } from '../../components/luma-ui';
+import {
+  clearReceiveDraft,
+  listReceiveDrafts,
+  type ReceiveDraftSummary,
+} from '../../lib/dispatch-receive-draft';
+
+function isReceivableStatus(status: string | undefined | null): boolean {
+  const key = String(status || '').toUpperCase();
+  // Anything not fully received can still be opened for receive / cleanup.
+  return key !== '' && key !== 'RECEIVED';
+}
+
+interface PendingReceiveItem {
+  key: string;
+  dispatchId: number | null;
+  title: string;
+  subtitle: string;
+  source: 'local';
+  localScanCount?: number;
+  local?: ReceiveDraftSummary;
+}
 
 export default function DispatchList() {
   const router = useRouter();
@@ -36,6 +59,15 @@ export default function DispatchList() {
     queryFn: () => api.dispatch.get(0, 50),
   });
 
+  const {
+    data: localDrafts = [],
+    refetch: refetchLocalDrafts,
+    isFetching: loadingLocalDrafts,
+  } = useQuery({
+    queryKey: ['dispatch-receive-drafts'],
+    queryFn: () => listReceiveDrafts(),
+  });
+
   const createMutation = useMutation({
     mutationFn: () => api.dispatch.create(),
     onSuccess: (newDispatch: any) => {
@@ -46,7 +78,33 @@ export default function DispatchList() {
     },
   });
 
-  const dispatches = data?.rows || [];
+  const dispatches = data?.rows || data?.data?.rows || (Array.isArray(data) ? data : []) || [];
+
+  const pendingReceives = useMemo((): PendingReceiveItem[] => {
+    return localDrafts.map((draft) => {
+      if (draft.dispatchId == null) {
+        return {
+          key: 'local-free',
+          dispatchId: null,
+          title: 'Without dispatch',
+          subtitle: `${draft.validCount} valid · ${draft.scans.length} scan(s)`,
+          source: 'local' as const,
+          localScanCount: draft.scans.length,
+          local: draft,
+        };
+      }
+
+      return {
+        key: `local-${draft.dispatchId}`,
+        dispatchId: draft.dispatchId,
+        title: `Dispatch #${draft.dispatchId}`,
+        subtitle: `${draft.validCount} valid · ${draft.scans.length} scan(s)`,
+        source: 'local' as const,
+        localScanCount: draft.scans.length,
+        local: draft,
+      };
+    });
+  }, [localDrafts]);
 
   // Load-by-ID modal (receive flow)
   const [showLoadModal, setShowLoadModal] = useState(false);
@@ -63,6 +121,17 @@ export default function DispatchList() {
     }
   };
 
+  const goToReceive = (dispatchId?: number | null): void => {
+    setShowLoadModal(false);
+    setDispatchIdInput('');
+    setLoadError(null);
+    if (dispatchId != null) {
+      router.push({ pathname: '/dispatches/receive' as any, params: { id: dispatchId.toString() } });
+      return;
+    }
+    router.push('/dispatches/receive' as any);
+  };
+
   const loadDispatchMutation = useMutation({
     mutationFn: (dispatch_id: number) => api.dispatch.getById(dispatch_id),
     onSuccess: (dispatch: any, dispatch_id: number) => {
@@ -74,10 +143,7 @@ export default function DispatchList() {
         reportLoadError(`Dispatch #${dispatch_id} has no parcels to receive.`);
         return;
       }
-      setShowLoadModal(false);
-      setDispatchIdInput('');
-      setLoadError(null);
-      router.push({ pathname: '/dispatches/receive' as any, params: { id: dispatch_id.toString() } });
+      goToReceive(dispatch_id);
     },
     onError: (err: any, dispatch_id: number) => {
       if (err?.response?.status === 404) {
@@ -85,6 +151,26 @@ export default function DispatchList() {
         return;
       }
       reportLoadError(err?.response?.data?.message || 'Failed to load dispatch.');
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (item: PendingReceiveItem) => {
+      await clearReceiveDraft(item.dispatchId);
+      return item;
+    },
+    onSuccess: (item) => {
+      queryClient.invalidateQueries({ queryKey: ['dispatch-receive-drafts'] });
+      setLoadError(null);
+      const label = item.dispatchId != null ? `Dispatch #${item.dispatchId}` : 'Local receive draft';
+      Alert.alert('Deleted', `${label} draft was cleared.`);
+    },
+    onError: (err: any, item) => {
+      const label = item.dispatchId != null ? `Dispatch #${item.dispatchId}` : 'local draft';
+      Alert.alert(
+        'Could not delete',
+        err?.response?.data?.message || `Failed to clear ${label}.`,
+      );
     },
   });
 
@@ -99,89 +185,122 @@ export default function DispatchList() {
     loadDispatchMutation.mutate(id);
   };
 
-  const handleReceiveDispatch = (dispatch_id: number): void => {
-    if (loadDispatchMutation.isPending) return;
-    errorSinkRef.current = 'alert';
+  const handleReceiveDispatch = (dispatch_id: number, fromModal = false): void => {
+    if (loadDispatchMutation.isPending || deleteMutation.isPending) return;
+    errorSinkRef.current = fromModal ? 'modal' : 'alert';
     loadDispatchMutation.mutate(dispatch_id);
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'LOADING': return Colors.amber;
-      case 'RECEIVED': return Colors.green;
-      case 'SENT': return Colors.primary;
-      default: return Colors.textMuted;
-    }
+  const handleOpenPending = (item: PendingReceiveItem): void => {
+    if (loadDispatchMutation.isPending || deleteMutation.isPending) return;
+    goToReceive(item.dispatchId);
   };
+
+  const handleDeletePending = (item: PendingReceiveItem): void => {
+    if (deleteMutation.isPending || loadDispatchMutation.isPending) return;
+    const label = item.dispatchId != null ? `Dispatch #${item.dispatchId}` : 'this local receive draft';
+    Alert.alert('Clear local draft', `Clear ${label}? Scans saved on this device will be removed.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Clear',
+        style: 'destructive',
+        onPress: () => deleteMutation.mutate(item),
+      },
+    ]);
+  };
+
+  const openReceiveSheet = (): void => {
+    setLoadError(null);
+    setDispatchIdInput('');
+    setShowLoadModal(true);
+    void refetchLocalDrafts();
+  };
+
+  const sourceMeta = (): { label: string; color: string; bg: string; icon: any } => ({
+    label: 'Local',
+    color: Colors.amber,
+    bg: Colors.amberDim,
+    icon: 'phone-portrait-outline',
+  });
 
   const renderDispatch = ({ item }: { item: any }) => {
     const parcelCount = item.declared_parcels_count ?? item.parcels_count ?? item._count?.parcels ?? 0;
-    const isReceivable = item.status !== 'RECEIVED';
+    const isReceived = item.status === 'RECEIVED';
+    const receivable = isReceivableStatus(item.status);
     const isLoadingThis = loadDispatchMutation.isPending && loadDispatchMutation.variables === item.id;
+    const agency = item.sender_agency?.name || 'Unknown Agency';
+    const dateLabel = new Date(item.created_at).toLocaleDateString();
+    const statusColor =
+      item.status === 'RECEIVED'
+        ? Colors.green
+        : item.status === 'LOADING'
+          ? Colors.amber
+          : receivable
+            ? Colors.cyan
+            : Colors.textMuted;
+    const statusIcon =
+      item.status === 'RECEIVED'
+        ? 'checkmark-done-outline'
+        : item.status === 'LOADING'
+          ? 'time-outline'
+          : receivable
+            ? 'paper-plane-outline'
+            : 'ellipse-outline';
+
     return (
-      <TouchableOpacity
-        style={styles.dispatchCard}
+      <LumaListRow
+        title={`Dispatch #${item.id}`}
+        subtitle={`${agency} · ${parcelCount} parcels`}
+        icon={statusIcon as any}
+        avatarTone="soft"
+        avatarColor={statusColor}
+        avatarBackground={statusColor + '18'}
+        titleAccessory={
+          <View style={[styles.statusBadge, { borderColor: Colors.cardBorder, backgroundColor: Colors.elevated }]}>
+            <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+            <Text style={[styles.statusBadgeText, { color: Colors.textSecondary }]}>{item.status}</Text>
+          </View>
+        }
+        subtitleAccessory={
+          <Text style={[styles.dateText, { color: Colors.textMuted }]}>{dateLabel}</Text>
+        }
         onPress={() =>
-          item.status === 'RECEIVED'
+          isReceived
             ? router.push({ pathname: '/dispatches/details' as any, params: { id: item.id.toString() } })
             : router.push({ pathname: '/dispatches/[id]', params: { id: item.id.toString() } })
         }
-        activeOpacity={0.8}
-      >
-        <View style={styles.dispatchIconWrap}>
-          <Ionicons name="paper-plane" size={22} color={Colors.textPrimary} />
-        </View>
-        <View style={styles.dispatchInfo}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={styles.dispatchTitle}>Dispatch #{item.id}</Text>
-            <View style={[styles.statusBadge, { borderColor: Colors.cardBorder }]}>
-              <View style={[styles.statusDot, { backgroundColor: getStatusColor(item.status) }]} />
-              <Text style={[styles.statusText, { color: Colors.textSecondary }]}>{item.status}</Text>
-            </View>
-          </View>
-          <Text style={styles.agencyText}>{item.sender_agency?.name || 'Unknown Agency'}</Text>
-          <Text style={styles.dispatchSub}>
-            {parcelCount} parcels • {new Date(item.created_at).toLocaleDateString()}
-          </Text>
-        </View>
-        {isReceivable ? (
-          <TouchableOpacity
-            style={[styles.receiveBtn, { backgroundColor: Colors.greenDim }]}
-            onPress={() => handleReceiveDispatch(item.id)}
-            disabled={loadDispatchMutation.isPending}
-            hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-          >
-            {isLoadingThis ? (
-              <ActivityIndicator size="small" color={Colors.green} />
-            ) : (
-              <Ionicons name="cloud-download-outline" size={20} color={Colors.green} />
-            )}
-          </TouchableOpacity>
-        ) : (
-          <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} style={{ marginLeft: 8 }} />
-        )}
-      </TouchableOpacity>
+        trailing={
+          receivable ? (
+            <TouchableOpacity
+              onPress={() => handleReceiveDispatch(item.id)}
+              disabled={loadDispatchMutation.isPending}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              {isLoadingThis ? (
+                <ActivityIndicator size="small" color={Colors.green} />
+              ) : (
+                <Ionicons name="cloud-download-outline" size={22} color={Colors.green} />
+              )}
+            </TouchableOpacity>
+          ) : (
+            <Ionicons name="chevron-forward" size={22} color={Colors.textMuted} />
+          )
+        }
+      />
     );
   };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <StatusBar barStyle="dark-content" />
-      
+
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backBtn} onPress={() => goBackOr(router, '/')}>
           <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Dispatches</Text>
-        <TouchableOpacity
-          style={styles.headerReceiveBtn}
-          onPress={() => {
-            setLoadError(null);
-            setDispatchIdInput('');
-            setShowLoadModal(true);
-          }}
-        >
+        <TouchableOpacity style={styles.headerReceiveBtn} onPress={openReceiveSheet}>
           <Ionicons name="cloud-download-outline" size={20} color={Colors.green} />
         </TouchableOpacity>
       </View>
@@ -210,7 +329,14 @@ export default function DispatchList() {
           renderItem={renderDispatch}
           contentContainerStyle={styles.listContent}
           refreshControl={
-            <RefreshControl refreshing={isLoading} onRefresh={refetch} tintColor={Colors.primary} />
+            <RefreshControl
+              refreshing={isLoading}
+              onRefresh={() => {
+                void refetch();
+                void refetchLocalDrafts();
+              }}
+              tintColor={Colors.primary}
+            />
           }
         />
       )}
@@ -229,64 +355,156 @@ export default function DispatchList() {
         )}
       </TouchableOpacity>
 
-      {/* Load dispatch by ID (receive) */}
       <Modal
         visible={showLoadModal}
-        animationType="fade"
+        animationType="slide"
         transparent
         onRequestClose={() => setShowLoadModal(false)}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalWrap}
+          style={styles.sheetWrap}
         >
-          <Pressable style={styles.modalBackdrop} onPress={() => setShowLoadModal(false)} />
-          <View style={styles.modalCard}>
-            <View style={[styles.modalIconWrap, { backgroundColor: Colors.greenDim }]}>
-              <Ionicons name="cloud-download-outline" size={24} color={Colors.green} />
+          <Pressable style={styles.sheetBackdrop} onPress={() => setShowLoadModal(false)} />
+          <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
+            <View style={styles.sheetHandle} />
+
+            <View style={styles.sheetHeader}>
+              <View style={styles.sheetHeaderText}>
+                <Text style={styles.sheetTitle}>Receive</Text>
+                <Text style={styles.sheetSub}>
+                  {pendingReceives.length > 0
+                    ? 'Resume a local draft, enter an ID, or scan freely.'
+                    : 'Load a dispatch by ID, or scan freely without one.'}
+                </Text>
+              </View>
+              <TouchableOpacity style={styles.sheetCloseBtn} onPress={() => setShowLoadModal(false)}>
+                <Ionicons name="close" size={18} color={Colors.textPrimary} />
+              </TouchableOpacity>
             </View>
-            <Text style={styles.modalTitle}>Receive Dispatch</Text>
-            <Text style={styles.modalSub}>Enter the ID of the dispatch you want to receive.</Text>
-            <TextInput
-              style={[styles.modalInput, loadError != null && { borderColor: Colors.red }]}
-              value={dispatchIdInput}
-              onChangeText={(t) => {
-                setDispatchIdInput(t.replace(/[^0-9]/g, ''));
-                setLoadError(null);
-              }}
-              placeholder="Dispatch ID"
-              placeholderTextColor={Colors.textMuted}
-              keyboardType="number-pad"
-              autoFocus
-              returnKeyType="go"
-              onSubmitEditing={handleLoadDispatch}
-            />
-            {loadError != null && (
-              <Text style={styles.modalError}>{loadError}</Text>
-            )}
-            <TouchableOpacity
-              style={[
-                styles.modalLoadBtn,
-                { backgroundColor: Colors.primary },
-                (dispatchIdInput.trim() === '' || loadDispatchMutation.isPending) && { opacity: 0.5 },
-              ]}
-              onPress={handleLoadDispatch}
-              disabled={dispatchIdInput.trim() === '' || loadDispatchMutation.isPending}
-            >
-              {loadDispatchMutation.isPending ? (
-                <ActivityIndicator color={Colors.primaryText} size="small" />
-              ) : (
-                <Text style={styles.modalLoadBtnText}>Load Dispatch</Text>
-              )}
-            </TouchableOpacity>
-            <View style={styles.modalDividerRow}>
-              <View style={styles.modalDividerLine} />
-              <Text style={styles.modalDividerText}>or</Text>
-              <View style={styles.modalDividerLine} />
+
+            {pendingReceives.length > 0 || loadingLocalDrafts ? (
+              <View style={styles.pendingBlock}>
+                <View style={styles.pendingLabelRow}>
+                  <Text style={styles.pendingLabel}>Pending ({pendingReceives.length})</Text>
+                  {loadingLocalDrafts ? <ActivityIndicator size="small" color={Colors.textMuted} /> : null}
+                </View>
+                <ScrollView
+                  style={styles.pendingList}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled"
+                >
+                  {pendingReceives.map((item) => {
+                    const meta = sourceMeta();
+                    const isLoadingThis =
+                      item.dispatchId != null &&
+                      loadDispatchMutation.isPending &&
+                      loadDispatchMutation.variables === item.dispatchId;
+                    const isDeletingThis =
+                      deleteMutation.isPending && deleteMutation.variables?.key === item.key;
+                    return (
+                      <View key={item.key} style={styles.pendingRow}>
+                        <TouchableOpacity
+                          style={styles.pendingMain}
+                          activeOpacity={0.85}
+                          disabled={loadDispatchMutation.isPending || deleteMutation.isPending}
+                          onPress={() => handleOpenPending(item)}
+                        >
+                          <View style={[styles.receiveIcon, { backgroundColor: meta.bg }]}>
+                            {isLoadingThis ? (
+                              <ActivityIndicator size="small" color={meta.color} />
+                            ) : (
+                              <Ionicons name={meta.icon} size={18} color={meta.color} />
+                            )}
+                          </View>
+                          <View style={styles.receiveCardCopy}>
+                            <View style={styles.pendingTitleRow}>
+                              <Text style={styles.receiveCardTitle} numberOfLines={1}>
+                                {item.title}
+                              </Text>
+                              <View style={[styles.sourceBadge, { backgroundColor: meta.bg }]}>
+                                <Text style={[styles.sourceBadgeText, { color: meta.color }]}>{meta.label}</Text>
+                              </View>
+                            </View>
+                            <Text style={styles.receiveCardSub} numberOfLines={2}>
+                              {item.subtitle}
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.pendingDeleteBtn}
+                          onPress={() => handleDeletePending(item)}
+                          disabled={deleteMutation.isPending || loadDispatchMutation.isPending}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityLabel={`Delete ${item.title}`}
+                        >
+                          {isDeletingThis ? (
+                            <ActivityIndicator size="small" color={Colors.red} />
+                          ) : (
+                            <Ionicons name="trash-outline" size={18} color={Colors.red} />
+                          )}
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            <View style={styles.receiveCard}>
+              <View style={styles.receiveCardTop}>
+                <View style={[styles.receiveIcon, { backgroundColor: Colors.greenDim }]}>
+                  <Ionicons name="keypad-outline" size={18} color={Colors.green} />
+                </View>
+                <View style={styles.receiveCardCopy}>
+                  <Text style={styles.receiveCardTitle}>By dispatch ID</Text>
+                  <Text style={styles.receiveCardSub}>Open an existing dispatch to receive its parcels</Text>
+                </View>
+              </View>
+
+              <View style={[styles.idInputRow, loadError != null && styles.idInputRowError]}>
+                <Text style={styles.idHash}>#</Text>
+                <TextInput
+                  style={styles.idInput}
+                  value={dispatchIdInput}
+                  onChangeText={(t) => {
+                    setDispatchIdInput(t.replace(/[^0-9]/g, ''));
+                    setLoadError(null);
+                  }}
+                  placeholder="Dispatch ID"
+                  placeholderTextColor={Colors.textMuted}
+                  keyboardType="number-pad"
+                  autoFocus={pendingReceives.length === 0}
+                  returnKeyType="go"
+                  onSubmitEditing={handleLoadDispatch}
+                />
+              </View>
+
+              {loadError != null ? <Text style={styles.sheetError}>{loadError}</Text> : null}
+
+              <TouchableOpacity
+                style={[
+                  styles.continueBtn,
+                  (dispatchIdInput.trim() === '' || loadDispatchMutation.isPending) && { opacity: 0.45 },
+                ]}
+                onPress={handleLoadDispatch}
+                disabled={dispatchIdInput.trim() === '' || loadDispatchMutation.isPending}
+                activeOpacity={0.85}
+              >
+                {loadDispatchMutation.isPending ? (
+                  <ActivityIndicator color={Colors.primaryText} size="small" />
+                ) : (
+                  <>
+                    <Text style={styles.continueBtnText}>Continue</Text>
+                    <Ionicons name="arrow-forward" size={18} color={Colors.primaryText} />
+                  </>
+                )}
+              </TouchableOpacity>
             </View>
 
             <TouchableOpacity
-              style={[styles.modalFreeBtn, { borderColor: Colors.cardBorder }]}
+              style={styles.smartReceiveRow}
+              activeOpacity={0.85}
               onPress={() => {
                 setShowLoadModal(false);
                 setDispatchIdInput('');
@@ -294,14 +512,14 @@ export default function DispatchList() {
                 router.push('/dispatches/receive' as any);
               }}
             >
-              <Ionicons name="scan-outline" size={18} color={Colors.textPrimary} />
-              <Text style={[styles.modalFreeBtnText, { color: Colors.textPrimary }]}>
-                Receive without dispatch
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setShowLoadModal(false)}>
-              <Text style={[styles.modalCancelText, { color: Colors.textSecondary }]}>Cancel</Text>
+              <View style={[styles.receiveIcon, { backgroundColor: Colors.cyanDim }]}>
+                <Ionicons name="scan-outline" size={18} color={Colors.cyan} />
+              </View>
+              <View style={styles.receiveCardCopy}>
+                <Text style={styles.receiveCardTitle}>Without dispatch</Text>
+                <Text style={styles.receiveCardSub}>Smart receive — scan parcels freely</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
@@ -322,70 +540,231 @@ function makeStyles(Colors: AppColors) {
   },
   backBtn: { width: 44, height: 44, borderRadius: 999, backgroundColor: Colors.elevated, alignItems: 'center', justifyContent: 'center' },
   headerReceiveBtn: { width: 44, height: 44, borderRadius: 999, backgroundColor: Colors.greenDim, alignItems: 'center', justifyContent: 'center' },
-  receiveBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 999,
+  statusBadge: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
   },
-  modalWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 },
-  modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.55)' },
-  modalCard: {
-    width: '100%',
+  statusDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+  },
+  statusBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.2,
+  },
+  dateText: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  sheetWrap: { flex: 1, justifyContent: 'flex-end' },
+  sheetBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.45)' },
+  sheet: {
     backgroundColor: Colors.card,
-    borderRadius: Radius.card,
-    padding: 24,
-    alignItems: 'center',
-    borderWidth: 1,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: Spacing.md,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderColor: Colors.cardBorder,
   },
-  modalIconWrap: { width: 52, height: 52, borderRadius: 999, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
-  modalTitle: { fontSize: 18, fontWeight: '800', color: Colors.textPrimary },
-  modalSub: { fontSize: 13, color: Colors.textSecondary, textAlign: 'center', marginTop: 6, lineHeight: 18 },
-  modalInput: {
-    width: '100%',
-    marginTop: 18,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    borderRadius: Radius.sm,
-    backgroundColor: Colors.elevated,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    fontSize: 18,
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.cardBorder,
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    marginBottom: Spacing.md,
+  },
+  sheetHeaderText: { flex: 1, minWidth: 0, gap: 4 },
+  sheetTitle: {
+    fontSize: 22,
     fontWeight: '700',
     color: Colors.textPrimary,
-    textAlign: 'center',
-    letterSpacing: 1,
+    letterSpacing: -0.4,
   },
-  modalError: { fontSize: 12, fontWeight: '600', color: Colors.red, marginTop: 8, textAlign: 'center' },
-  modalLoadBtn: {
-    width: '100%',
-    marginTop: 16,
-    paddingVertical: 15,
-    borderRadius: 999,
+  sheetSub: {
+    fontSize: 14,
+    fontWeight: '400',
+    color: Colors.textSecondary,
+    lineHeight: 20,
+  },
+  sheetCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.elevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalLoadBtnText: { color: Colors.primaryText, fontSize: 15, fontWeight: '700' },
-  modalDividerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, width: '100%', marginTop: 16 },
-  modalDividerLine: { flex: 1, height: 1, backgroundColor: Colors.cardBorder },
-  modalDividerText: { fontSize: 11, fontWeight: '700', color: Colors.textMuted, textTransform: 'uppercase' },
-  modalFreeBtn: {
-    width: '100%',
-    marginTop: 16,
-    paddingVertical: 14,
-    borderRadius: 999,
+  pendingBlock: {
+    marginBottom: 10,
+    gap: 8,
+  },
+  pendingLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginLeft: 2,
+  },
+  pendingLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  pendingList: {
+    maxHeight: 260,
+  },
+  pendingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Colors.elevated,
+    borderRadius: Radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.cardBorder,
+    paddingVertical: 12,
+    paddingLeft: Spacing.md,
+    paddingRight: 10,
+    marginBottom: 8,
+  },
+  pendingMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minWidth: 0,
+  },
+  pendingTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
+  },
+  sourceBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radius.pill,
+  },
+  sourceBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+  },
+  pendingDeleteBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.redDim,
+  },
+  receiveCard: {
+    backgroundColor: Colors.elevated,
+    borderRadius: Radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.cardBorder,
+    padding: Spacing.md,
+    gap: 12,
+    marginBottom: 10,
+  },
+  receiveCardTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  receiveIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  receiveCardCopy: { flex: 1, minWidth: 0, gap: 2 },
+  receiveCardTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+    letterSpacing: -0.2,
+  },
+  receiveCardSub: {
+    fontSize: 13,
+    fontWeight: '400',
+    color: Colors.textMuted,
+    lineHeight: 18,
+  },
+  idInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.card,
+    borderRadius: Radius.control,
     borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    paddingHorizontal: 14,
+    minHeight: 52,
+    gap: 4,
+  },
+  idInputRowError: {
+    borderColor: Colors.red,
+  },
+  idHash: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: Colors.textMuted,
+    letterSpacing: -0.2,
+  },
+  idInput: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
+    color: Colors.textPrimary,
+    letterSpacing: 0.2,
+    paddingVertical: 12,
+  },
+  sheetError: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.red,
+  },
+  continueBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+    backgroundColor: Colors.primary,
+    borderRadius: Radius.control,
+    paddingVertical: 15,
   },
-  modalFreeBtnText: { fontSize: 14, fontWeight: '700' },
-  modalCancelBtn: { marginTop: 10, paddingVertical: 10, paddingHorizontal: 20 },
-  modalCancelText: { fontSize: 14, fontWeight: '600' },
+  continueBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: Colors.primaryText,
+  },
+  smartReceiveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: Colors.elevated,
+    borderRadius: Radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.cardBorder,
+    padding: Spacing.md,
+  },
   headerTitle: { fontSize: 20, fontWeight: '700', color: Colors.textPrimary, letterSpacing: -0.5 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40 },
   emptyTitle: { fontSize: 18, fontWeight: '700', color: Colors.textPrimary, marginTop: 16 },
@@ -394,58 +773,10 @@ function makeStyles(Colors: AppColors) {
     marginTop: 24,
     paddingHorizontal: 24,
     paddingVertical: 14,
-    borderRadius: 999,
+    borderRadius: Radius.control,
   },
   createBtnText: { fontWeight: '600', fontSize: 15 },
-  listContent: { padding: Spacing.md, paddingBottom: 100 },
-  dispatchCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 14,
-    borderRadius: Radius.lg,
-    marginBottom: 8,
-    backgroundColor: Colors.elevated,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-  },
-  dispatchIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.lg,
-    backgroundColor: Colors.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-  },
-  dispatchInfo: { flex: 1 },
-  dispatchTitle: { fontSize: 16, fontWeight: '700', color: Colors.textPrimary },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
-    backgroundColor: Colors.card,
-  },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  statusText: {
-    fontSize: 10,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
-  agencyText: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginTop: 2,
-    color: Colors.textPrimary,
-  },
-  dispatchSub: { fontSize: 13, marginTop: 4, color: Colors.textSecondary },
+  listContent: { paddingHorizontal: Spacing.md, paddingTop: 4, paddingBottom: 100 },
   fab: {
     position: 'absolute',
     bottom: 32,

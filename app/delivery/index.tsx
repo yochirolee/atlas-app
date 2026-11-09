@@ -14,13 +14,13 @@ import {
 } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import { useIsFocused } from "@react-navigation/native";
+import { useRouter, useIsFocused } from "expo-router";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 import { Spacing, Radius, AppColors } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
+import { useScannerChrome } from "../../hooks/useScannerChrome";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { goBackOr } from "../../lib/navigation-back";
 import { formatStoredTimestamp } from "../../lib/parse-timestamp";
@@ -39,6 +39,7 @@ import { invalidateLocalParcelQueries } from "../../hooks/useParcels";
 import { packageKeys } from "../../hooks/useTracking";
 import { localDeliveryKeys } from "../../hooks/useLocalDelivery";
 import { useQueryClient } from "@tanstack/react-query";
+import { LumaListRow } from "../../components/luma-ui";
 import { useDeliverySyncProgress } from "../../hooks/useDeliverySyncProgress";
 
 const { width } = Dimensions.get("window");
@@ -51,7 +52,8 @@ export default function Delivery() {
    const isFocused = useIsFocused();
    const [permission, requestPermission] = useCameraPermissions();
    const { Colors } = useTheme();
-   const styles = makeStyles(Colors);
+   const chrome = useScannerChrome();
+   const styles = makeStyles(Colors, chrome);
 
    const [torch, setTorch] = useState(false);
    const [showList, setShowList] = useState(false);
@@ -269,7 +271,7 @@ export default function Delivery() {
 
    return (
       <View style={styles.container}>
-         <StatusBar barStyle="light-content" translucent />
+         <StatusBar barStyle={chrome.statusBarStyle} />
 
          <Animated.View pointerEvents="none" style={[styles.flashOverlay, { opacity: flashAnim }]} />
 
@@ -301,10 +303,8 @@ export default function Delivery() {
             />
          )}
 
-         <View style={styles.overlay}>
-            <View style={styles.overlayTop}>
-               <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFill} />
-            </View>
+         <View style={styles.overlay} pointerEvents="none">
+            <View style={styles.overlayTop} />
             <View style={styles.overlayMiddle}>
                <View style={styles.overlaySide} />
                <Animated.View style={[styles.scanWindow, { transform: [{ scale: pulseAnim }] }]}>
@@ -333,16 +333,14 @@ export default function Delivery() {
                </Animated.View>
                <View style={styles.overlaySide} />
             </View>
-            <View style={styles.overlayBottom}>
-               <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFill} />
-            </View>
+            <View style={styles.overlayBottom} />
          </View>
 
-         <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
-            <BlurView intensity={60} tint="dark" style={styles.topBarBlur}>
+         <View style={styles.topBar}>
+            <BlurView intensity={60} tint={chrome.blurTint} style={[styles.topBarBlur, { paddingTop: insets.top + 8 }]}>
                <View style={styles.topBarRow}>
                   <TouchableOpacity style={styles.iconBtn} onPress={() => goBackOr(router, "/")}>
-                     <Ionicons name="close" size={24} color="#fff" />
+                     <Ionicons name="close" size={24} color={chrome.chromeFg} />
                   </TouchableOpacity>
                   <View style={styles.topBarCenter}>
                      <Text style={styles.topBarTitle}>Entregas</Text>
@@ -355,7 +353,7 @@ export default function Delivery() {
                      style={[styles.iconBtn, torch && styles.iconBtnActive]}
                      onPress={() => setTorch((value) => !value)}
                   >
-                     <Ionicons name={torch ? "flash" : "flash-outline"} size={20} color={torch ? Colors.bg : "#fff"} />
+                     <Ionicons name={torch ? "flash" : "flash-outline"} size={20} color={torch ? Colors.bg : chrome.chromeFg} />
                   </TouchableOpacity>
                </View>
             </BlurView>
@@ -363,7 +361,7 @@ export default function Delivery() {
 
          <View style={[styles.bottomArea, { paddingBottom: insets.bottom + 16 }]}>
             <TouchableOpacity style={styles.statsCard} activeOpacity={0.9} onPress={toggleList}>
-               <BlurView intensity={80} tint="dark" style={styles.statsBlur}>
+               <BlurView intensity={80} tint={chrome.blurTint} style={styles.statsBlur}>
                   <View style={styles.statsRow}>
                      <View style={styles.statItem}>
                         <Text style={styles.statVal}>{batchScans.length}</Text>
@@ -377,7 +375,7 @@ export default function Delivery() {
                         disabled={pendingSyncCount === 0 || isSyncing}
                      >
                         {isSyncing ? (
-                           <ActivityIndicator color="#fff" size="small" />
+                           <ActivityIndicator color={chrome.chromeFg} size="small" />
                         ) : (
                            <Text style={[styles.statVal, pendingSyncCount > 0 && { color: Colors.amber }]}>
                               {pendingSyncCount}
@@ -390,7 +388,7 @@ export default function Delivery() {
                   </View>
                   <View style={styles.listToggleIndicator}>
                      <Text style={styles.listToggleLabel}>Tap to view list</Text>
-                     <Ionicons name={showList ? "chevron-down" : "chevron-up"} size={16} color="rgba(255,255,255,0.4)" />
+                     <Ionicons name={showList ? "chevron-down" : "chevron-up"} size={16} color={chrome.chromeMuted} />
                   </View>
                </BlurView>
             </TouchableOpacity>
@@ -403,13 +401,13 @@ export default function Delivery() {
                      router.push({ pathname: "/delivery/proof", params: { ids: JSON.stringify(batchIds) } })
                   }
                >
-                  <Ionicons name="camera" size={18} color="#000" />
+                  <Ionicons name="camera" size={18} color={Colors.primaryText} />
                   <Text style={styles.proofBtnText}>Take Proof</Text>
                </TouchableOpacity>
             )}
 
             <View style={styles.hintBox}>
-               <Ionicons name="information-circle-outline" size={16} color="rgba(255,255,255,0.5)" />
+               <Ionicons name="information-circle-outline" size={16} color={chrome.chromeMuted} />
                <Text style={styles.hintText}>
                   {online
                      ? "Scans save locally and sync when proof is uploaded."
@@ -443,7 +441,7 @@ export default function Delivery() {
                   },
                ]}
             >
-               <BlurView intensity={95} tint="light" style={styles.listBlur}>
+               <BlurView intensity={95} tint={chrome.blurTint} style={styles.listBlur}>
                   <View style={styles.listHeader}>
                      <Text style={styles.listTitle}>Scanned Packages</Text>
                      <TouchableOpacity onPress={toggleList} style={styles.listClose}>
@@ -459,25 +457,25 @@ export default function Delivery() {
                         </View>
                      }
                      renderItem={({ item }) => (
-                        <View style={[styles.scanItem, { backgroundColor: Colors.elevated }]}>
-                           <View style={[styles.statusLine, { backgroundColor: Colors.green }]} />
-                           <View style={styles.scanItemContent}>
-                              <Text style={styles.scanHbl}>{item.hbl}</Text>
-                              <Text style={styles.scanDetails} numberOfLines={1}>
-                                 {formatStoredTimestamp(item.scanned_at) || "Just scanned"}
-                              </Text>
-                           </View>
-                           <TouchableOpacity
-                              style={[styles.scanRemoveBtn, { backgroundColor: Colors.redDim }]}
-                              onPress={() => handleRemoveScan(item)}
-                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                              accessibilityLabel={`Remove ${item.hbl}`}
-                           >
-                              <Ionicons name="trash-outline" size={17} color={Colors.red} />
-                           </TouchableOpacity>
-                        </View>
+                        <LumaListRow
+                           title={item.hbl}
+                           subtitle={formatStoredTimestamp(item.scanned_at) || "Just scanned"}
+                           icon="cube-outline"
+                           avatarTone="soft"
+                           avatarColor={Colors.green}
+                           avatarBackground={Colors.greenDim}
+                           trailing={
+                              <TouchableOpacity
+                                 onPress={() => handleRemoveScan(item)}
+                                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                 accessibilityLabel={`Remove ${item.hbl}`}
+                              >
+                                 <Ionicons name="trash-outline" size={18} color={Colors.red} />
+                              </TouchableOpacity>
+                           }
+                        />
                      )}
-                     contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 16 }}
+                     contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: insets.bottom + 16 }}
                   />
                </BlurView>
             </Animated.View>
@@ -486,11 +484,14 @@ export default function Delivery() {
    );
 }
 
-function makeStyles(Colors: AppColors) {
+function makeStyles(
+   Colors: AppColors,
+   chrome: ReturnType<typeof useScannerChrome>,
+) {
    return StyleSheet.create({
-      container: { flex: 1, backgroundColor: "#000" },
+      container: { flex: 1, backgroundColor: chrome.containerBg },
       camera: { flex: 1 },
-      flashOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: "#fff", zIndex: 30 },
+      flashOverlay: { ...StyleSheet.absoluteFill, backgroundColor: "#fff", zIndex: 30 },
 
       permWrap: {
          flex: 1,
@@ -502,7 +503,7 @@ function makeStyles(Colors: AppColors) {
       },
       permTitle: { color: Colors.textPrimary, fontSize: 18, fontWeight: "700" },
       permSub: { color: Colors.textSecondary, fontSize: 14, textAlign: "center", lineHeight: 22 },
-      permBtn: { backgroundColor: Colors.primary, paddingHorizontal: 30, paddingVertical: 15, borderRadius: 999, marginTop: 8 },
+      permBtn: { backgroundColor: Colors.primary, paddingHorizontal: 30, paddingVertical: 15, borderRadius: Radius.control, marginTop: 8 },
       permBtnText: { color: Colors.primaryText, fontWeight: "800" },
 
       statusBanner: {
@@ -524,7 +525,7 @@ function makeStyles(Colors: AppColors) {
       },
       statusText: { color: "#fff", fontWeight: "800", fontSize: 14, textAlign: "center" },
 
-      overlay: { ...StyleSheet.absoluteFillObject },
+      overlay: { ...StyleSheet.absoluteFill },
       overlayTop: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)" },
       overlayMiddle: { flexDirection: "row", height: SCAN_SIZE },
       overlaySide: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)" },
@@ -534,7 +535,7 @@ function makeStyles(Colors: AppColors) {
       scanLine: { position: "absolute", left: 8, right: 8, height: 3, zIndex: 1 },
       scanLineInner: { flex: 1, height: 3, borderRadius: 2 },
       scanBusyOverlay: {
-         ...StyleSheet.absoluteFillObject,
+         ...StyleSheet.absoluteFill,
          backgroundColor: "rgba(0,0,0,0.4)",
          alignItems: "center",
          justifyContent: "center",
@@ -550,7 +551,7 @@ function makeStyles(Colors: AppColors) {
          paddingVertical: 12,
       },
       topBarCenter: { alignItems: "center" },
-      topBarTitle: { color: "#fff", fontSize: 18, fontWeight: "800" },
+      topBarTitle: { color: chrome.chromeFg, fontSize: 18, fontWeight: "800" },
       modeBadge: {
          flexDirection: "row",
          alignItems: "center",
@@ -565,28 +566,28 @@ function makeStyles(Colors: AppColors) {
          width: 44,
          height: 44,
          borderRadius: 999,
-         backgroundColor: "rgba(255,255,255,0.15)",
+         backgroundColor: chrome.iconBtnBg,
          alignItems: "center",
          justifyContent: "center",
       },
-      iconBtnActive: { backgroundColor: "#FFFFFF" },
+      iconBtnActive: { backgroundColor: Colors.primary },
 
       bottomArea: { position: "absolute", bottom: 0, left: 0, right: 0, paddingHorizontal: 16, zIndex: 20 },
       statsCard: { borderRadius: 24, overflow: "hidden", marginBottom: 12 },
       statsBlur: { padding: 20 },
       statsRow: { flexDirection: "row", alignItems: "center" },
       statItem: { flex: 1, alignItems: "center" },
-      statVal: { fontSize: 24, fontWeight: "900", color: "#fff" },
+      statVal: { fontSize: 24, fontWeight: "900", color: chrome.chromeFg },
       statLab: {
          fontSize: 10,
-         color: "rgba(255,255,255,0.6)",
+         color: chrome.chromeMuted,
          fontWeight: "700",
          textTransform: "uppercase",
          marginTop: 4,
       },
-      statDivider: { width: 1, height: 30, backgroundColor: "rgba(255,255,255,0.1)" },
+      statDivider: { width: 1, height: 30, backgroundColor: chrome.panelBorder },
       listToggleIndicator: { flexDirection: "row", alignItems: "center", justifyContent: "center", marginTop: 12, gap: 6 },
-      listToggleLabel: { color: "rgba(255,255,255,0.4)", fontSize: 12, fontWeight: "600" },
+      listToggleLabel: { color: chrome.chromeMuted, fontSize: 12, fontWeight: "600" },
 
       proofBtn: {
          flexDirection: "row",
@@ -594,16 +595,16 @@ function makeStyles(Colors: AppColors) {
          justifyContent: "center",
          gap: 8,
          backgroundColor: Colors.primary,
-         borderRadius: Radius.pill,
+         borderRadius: Radius.control,
          paddingVertical: 14,
          marginBottom: 12,
       },
       proofBtnText: { color: Colors.primaryText, fontSize: 15, fontWeight: "800" },
 
       hintBox: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
-      hintText: { color: "rgba(255,255,255,0.5)", fontSize: 13, fontWeight: "500", flexShrink: 1 },
+      hintText: { color: chrome.chromeMuted, fontSize: 13, fontWeight: "500", flexShrink: 1 },
       queueHint: {
-         color: "rgba(255,255,255,0.45)",
+         color: chrome.chromeMuted,
          fontSize: 11,
          fontWeight: "600",
          textAlign: "center",
@@ -620,7 +621,7 @@ function makeStyles(Colors: AppColors) {
          borderTopRightRadius: 32,
          overflow: "hidden",
       },
-      listBlur: { flex: 1 },
+      listBlur: { flex: 1, backgroundColor: Colors.card },
       listHeader: {
          flexDirection: "row",
          justifyContent: "space-between",

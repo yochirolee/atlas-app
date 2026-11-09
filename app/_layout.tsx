@@ -8,7 +8,6 @@ import { useEffect } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '../lib/query-client';
 import { useAppStore } from '../stores/app-store';
-import { DarkColors, LightColors } from '../constants/theme';
 import { registerBackgroundSync } from '../services/delivery-sync';
 import { initDeliveryListeners } from '../services/delivery-listeners';
 import { StatusBar } from 'react-native';
@@ -55,7 +54,6 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 
 export default function RootLayout() {
   const isDarkMode = useAppStore((state) => state.isDarkMode);
-  const statusBarBg = isDarkMode ? DarkColors.bg : LightColors.bg;
 
   useEffect(() => {
     registerBackgroundSync();
@@ -67,10 +65,7 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider>
         <AuthGuard>
-          <StatusBar
-            barStyle={isDarkMode ? 'light-content' : 'dark-content'}
-            backgroundColor={statusBarBg}
-          />
+          <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
           <Slot />
         </AuthGuard>
       </SafeAreaProvider>

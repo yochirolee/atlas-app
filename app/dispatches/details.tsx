@@ -17,6 +17,8 @@ import { Spacing, Radius, Shadows, AppColors } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import api from '../../services/api';
 import { useQuery } from '@tanstack/react-query';
+import { LumaListRow } from '../../components/luma-ui';
+import { getStatusConfig, normalizeStatusKey } from '../../constants/status';
 
 export default function DispatchDetails() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -55,26 +57,39 @@ export default function DispatchDetails() {
 
   const statusColor = getStatusColor(dispatch?.status);
 
-  const renderParcel = ({ item }: { item: any }) => (
-    <View style={styles.parcelRow}>
-      <View style={[styles.parcelIconWrap, { backgroundColor: Colors.elevated }]}>
-        <Ionicons name="cube-outline" size={18} color={Colors.textPrimary} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.parcelTracking} numberOfLines={1}>{item.tracking_number}</Text>
-        <Text style={styles.parcelSub} numberOfLines={1}>
-          {[item.description, item.weight ? `${item.weight} lbs` : null, item.agency?.name]
-            .filter(Boolean)
-            .join(' • ') || 'No description'}
-        </Text>
-      </View>
-      <View style={[styles.parcelStatusBadge, { backgroundColor: getStatusColor(item.status) + '15' }]}>
-        <Text style={[styles.parcelStatusText, { color: getStatusColor(item.status) }]}>
-          {String(item.status || '').replace(/_/g, ' ')}
-        </Text>
-      </View>
-    </View>
-  );
+  const renderParcel = ({ item }: { item: any }) => {
+    const statusKey = normalizeStatusKey(item.status);
+    const config = getStatusConfig(statusKey === 'DEFAULT' ? item.status : statusKey);
+    const statusLabel = config.label || String(item.status || '').replace(/_/g, ' ') || 'Unknown';
+    const subtitle =
+      [item.description, item.weight ? `${item.weight} lbs` : null, item.agency?.name]
+        .filter(Boolean)
+        .join(' · ') || 'No description';
+    const dateLabel = item.updated_at || item.created_at
+      ? new Date(item.updated_at || item.created_at).toLocaleDateString()
+      : null;
+
+    return (
+      <LumaListRow
+        title={item.tracking_number || 'Parcel'}
+        subtitle={subtitle}
+        icon={(config.icon as any) || 'cube-outline'}
+        avatarTone="soft"
+        avatarColor={config.color}
+        avatarBackground={config.color + '18'}
+        titleAccessory={
+          <View style={[styles.rowBadge, { borderColor: Colors.cardBorder, backgroundColor: Colors.elevated }]}>
+            <View style={[styles.rowBadgeDot, { backgroundColor: config.color }]} />
+            <Text style={[styles.rowBadgeText, { color: Colors.textSecondary }]}>{statusLabel}</Text>
+          </View>
+        }
+        subtitleAccessory={
+          dateLabel ? <Text style={[styles.dateText, { color: Colors.textMuted }]}>{dateLabel}</Text> : null
+        }
+        trailing={<Ionicons name="chevron-forward" size={22} color={Colors.textMuted} />}
+      />
+    );
+  };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -192,7 +207,7 @@ function makeStyles(Colors: AppColors) {
     backBtn: { width: 44, height: 44, borderRadius: 999, backgroundColor: Colors.elevated, alignItems: 'center', justifyContent: 'center' },
     headerTitle: { fontSize: 20, fontWeight: '700', color: Colors.textPrimary, letterSpacing: -0.5 },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-    listContent: { padding: Spacing.md, paddingBottom: 40 },
+    listContent: { paddingHorizontal: Spacing.md, paddingTop: 4, paddingBottom: 40 },
 
     heroCard: {
       backgroundColor: Colors.card,
@@ -223,23 +238,32 @@ function makeStyles(Colors: AppColors) {
     infoValue: { fontSize: 13, fontWeight: '700', color: Colors.textPrimary },
     infoDivider: { height: 1, backgroundColor: Colors.cardBorder },
 
-    sectionTitle: { fontSize: 15, fontWeight: '800', color: Colors.textPrimary, marginBottom: 10 },
+    sectionTitle: { fontSize: 15, fontWeight: '800', color: Colors.textPrimary, marginBottom: 4, marginTop: 4 },
 
-    parcelRow: {
+    rowBadge: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 12,
-      backgroundColor: Colors.card,
-      borderRadius: Radius.sm,
-      padding: 14,
-      marginBottom: 8,
-      ...Shadows.subtle,
+      gap: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: Radius.pill,
+      borderWidth: 1,
     },
-    parcelIconWrap: { width: 38, height: 38, borderRadius: Radius.sm, alignItems: 'center', justifyContent: 'center' },
-    parcelTracking: { fontSize: 14, fontWeight: '700', color: Colors.textPrimary, letterSpacing: 0.3 },
-    parcelSub: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
-    parcelStatusBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
-    parcelStatusText: { fontSize: 9, fontWeight: '800', textTransform: 'uppercase' },
+    rowBadgeDot: {
+      width: 5,
+      height: 5,
+      borderRadius: 3,
+    },
+    rowBadgeText: {
+      fontSize: 9,
+      fontWeight: '700',
+      textTransform: 'uppercase',
+      letterSpacing: 0.2,
+    },
+    dateText: {
+      fontSize: 12,
+      fontWeight: '500',
+    },
 
     emptyWrap: { alignItems: 'center', paddingVertical: 48, gap: 12 },
     emptyText: { fontSize: 14, color: Colors.textSecondary },

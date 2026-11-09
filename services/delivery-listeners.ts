@@ -9,7 +9,7 @@ import { useAppStore } from '../stores/app-store';
 
 const FOREGROUND_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
-let currentAppState = AppState.currentState;
+let currentAppState: AppStateStatus = (AppState.currentState ?? 'active') as AppStateStatus;
 let isInitialized = false;
 let foregroundInterval: ReturnType<typeof setInterval> | null = null;
 let appStateSubscription: { remove: () => void } | null = null;

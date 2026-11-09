@@ -1,11 +1,11 @@
-import type { Router } from 'expo-router';
+import type { ImperativeRouter } from 'expo-router';
 
-export function goBackOr(router: Router, fallbackHref: string): void {
+export function goBackOr(router: ImperativeRouter, fallbackHref: string): void {
   if (router.canGoBack()) {
     router.back();
     return;
   }
-  router.replace(fallbackHref as Parameters<Router['replace']>[0]);
+  router.replace(fallbackHref as Parameters<ImperativeRouter['replace']>[0]);
 }
 
 export function resolveReturnToParam(value: string | string[] | undefined): string | undefined {

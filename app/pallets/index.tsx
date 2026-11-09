@@ -17,6 +17,7 @@ import { Spacing, Radius, Shadows, AppColors } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import api from '../../services/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { LumaListRow } from '../../components/luma-ui';
 
 export default function PalletList() {
   const router = useRouter();
@@ -42,40 +43,45 @@ export default function PalletList() {
 
   const pallets = data?.rows || [];
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'OPEN': return Colors.green;
-      case 'CLOSED': return Colors.amber;
-      default: return Colors.textMuted;
-    }
-  };
+  const renderPallet = ({ item }: { item: any }) => {
+    const count = item.parcels_count ?? item.parcel_count ?? item._count?.parcels ?? 0;
+    const agency = item.agency?.name || 'Unknown Agency';
+    const dateLabel = new Date(item.created_at).toLocaleDateString();
+    const statusColor =
+      item.status === 'OPEN'
+        ? Colors.green
+        : item.status === 'CLOSED'
+          ? Colors.amber
+          : Colors.textMuted;
+    const statusIcon =
+      item.status === 'OPEN'
+        ? 'lock-open-outline'
+        : item.status === 'CLOSED'
+          ? 'lock-closed-outline'
+          : 'apps-outline';
 
-  const renderPallet = ({ item }: { item: any }) => (
-    <TouchableOpacity
-      style={styles.palletCard}
-      onPress={() => router.push({ pathname: '/pallets/[id]', params: { id: item.id.toString() } })}
-      activeOpacity={0.8}
-    >
-      <View style={[styles.palletIconWrap, { backgroundColor: Colors.purpleDim }]}>
-        <Ionicons name="apps" size={22} color={Colors.purple} />
-      </View>
-      <View style={styles.palletInfo}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text style={styles.palletTitle}>Pallet #{item.id}</Text>
-          <View style={[styles.statusBadge, { 
-            backgroundColor: getStatusColor(item.status) + '12',
-          }]}>
-            <Text style={[styles.statusText, { color: getStatusColor(item.status) }]}>{item.status}</Text>
+    return (
+      <LumaListRow
+        title={`Pallet #${item.id}`}
+        subtitle={`${agency} · ${count} parcels`}
+        icon={statusIcon as any}
+        avatarTone="soft"
+        avatarColor={statusColor}
+        avatarBackground={statusColor + '18'}
+        titleAccessory={
+          <View style={[styles.statusBadge, { borderColor: Colors.cardBorder, backgroundColor: Colors.elevated }]}>
+            <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+            <Text style={[styles.statusBadgeText, { color: Colors.textSecondary }]}>{item.status}</Text>
           </View>
-        </View>
-        <Text style={[styles.agencyText, { color: Colors.purple }]}>{item.agency?.name || 'Unknown Agency'}</Text>
-        <Text style={styles.palletSub}>
-          {item.parcels_count ?? item.parcel_count ?? item._count?.parcels ?? 0} parcels • {new Date(item.created_at).toLocaleDateString()}
-        </Text>
-      </View>
-      <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} style={{ marginLeft: 8 }} />
-    </TouchableOpacity>
-  );
+        }
+        subtitleAccessory={
+          <Text style={[styles.dateText, { color: Colors.textMuted }]}>{dateLabel}</Text>
+        }
+        trailing={<Ionicons name="chevron-forward" size={22} color={Colors.textMuted} />}
+        onPress={() => router.push({ pathname: '/pallets/[id]', params: { id: item.id.toString() } })}
+      />
+    );
+  };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -114,7 +120,7 @@ export default function PalletList() {
           renderItem={renderPallet}
           contentContainerStyle={styles.listContent}
           refreshControl={
-            <RefreshControl refreshing={isLoading} onRefresh={refetch} tintColor={Colors.primary} />
+            <RefreshControl refreshing={isLoading} onRefresh={() => { void refetch(); }} tintColor={Colors.primary} />
           }
         />
       )}
@@ -155,45 +161,34 @@ function makeStyles(Colors: AppColors) {
     marginTop: 24,
     paddingHorizontal: 24,
     paddingVertical: 14,
-    borderRadius: 999,
+    borderRadius: Radius.control,
   },
   createBtnText: { fontWeight: '600', fontSize: 15 },
-  listContent: { padding: Spacing.md, paddingBottom: 100 },
-  palletCard: {
+  listContent: { paddingHorizontal: Spacing.md, paddingTop: 4, paddingBottom: 100 },
+  statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
-    borderRadius: Radius.sm,
-    marginBottom: 10,
-    backgroundColor: Colors.card,
-    ...Shadows.subtle,
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
   },
-  palletIconWrap: {
-    width: 48,
-    height: 48,
-    borderRadius: Radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
+  statusDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
   },
-  palletInfo: { flex: 1 },
-  palletTitle: { fontSize: 16, fontWeight: '700', color: Colors.textPrimary },
-  statusBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  statusText: {
-    fontSize: 10,
+  statusBadgeText: {
+    fontSize: 9,
     fontWeight: '700',
     textTransform: 'uppercase',
+    letterSpacing: 0.2,
   },
-  agencyText: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginTop: 2,
+  dateText: {
+    fontSize: 12,
+    fontWeight: '500',
   },
-  palletSub: { fontSize: 13, marginTop: 4, color: Colors.textSecondary },
   fab: {
     position: 'absolute',
     bottom: 32,

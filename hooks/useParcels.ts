@@ -20,10 +20,14 @@ export type ParcelListRow = {
   stop_status?: string | null;
   /** Local-only sync queue label (not a destination city). */
   syncLabel?: string;
+  description?: string;
   order?: {
     id?: number;
     customer?: { name?: string };
-    receiver?: { city?: string | { name?: string } };
+    receiver?: {
+      city?: string | { name?: string };
+      province?: string | { name?: string };
+    };
     agency?: string;
   };
   [key: string]: unknown;
@@ -112,11 +116,13 @@ function isLocalPendingDisplay(row: ParcelListRow): boolean {
 function parseLocalEnrichment(scan: ScannedDelivery): {
   orderId: number | null;
   city: string | null;
+  province: string | null;
+  description: string | null;
   customer: string | null;
 } {
   const fromScan = scan.order_id != null && scan.order_id > 0 ? scan.order_id : null;
   if (!scan.enrichment_json) {
-    return { orderId: fromScan, city: null, customer: null };
+    return { orderId: fromScan, city: null, province: null, description: null, customer: null };
   }
   try {
     const data = normalizeTrackingResponse(JSON.parse(scan.enrichment_json));
@@ -126,20 +132,44 @@ function parseLocalEnrichment(scan: ScannedDelivery): {
       data.order_id ??
       (typeof data.order?.id === 'number' ? data.order.id : null);
     const receiverCity = data.order?.receiver?.city;
+    const receiverProvince = data.order?.receiver?.province;
     const city =
       (typeof receiverCity === 'object' ? receiverCity?.name : receiverCity) ??
       (typeof data.city === 'string' ? data.city : null);
+    const province =
+      (typeof receiverProvince === 'object' ? receiverProvince?.name : receiverProvince) ??
+      (typeof data.province === 'string' ? data.province : null);
+    const raw = data as { description?: unknown; parcels?: Array<{ description?: string }> };
+    const description =
+      typeof raw.description === 'string'
+        ? raw.description
+        : typeof raw.parcels?.[0]?.description === 'string'
+          ? raw.parcels[0].description
+          : null;
     const customer =
       typeof data.order?.customer?.name === 'string' ? data.order.customer.name : null;
-    return { orderId: orderId ?? null, city: city ?? null, customer };
+    return {
+      orderId: orderId ?? null,
+      city: city ?? null,
+      province: province ?? null,
+      description: description ?? null,
+      customer,
+    };
   } catch {
-    return { orderId: fromScan, city: null, customer: null };
+    return { orderId: fromScan, city: null, province: null, description: null, customer: null };
   }
 }
 
 export function formatLocalScans(localScans: ScannedDelivery[]): ParcelListRow[] {
   return localScans.map((scan) => {
     const enriched = parseLocalEnrichment(scan);
+    const receiver =
+      enriched.city || enriched.province
+        ? {
+            ...(enriched.city ? { city: enriched.city } : {}),
+            ...(enriched.province ? { province: enriched.province } : {}),
+          }
+        : undefined;
     return {
       id: `local-${scan.id}`,
       tracking_number: scan.hbl,
@@ -150,10 +180,11 @@ export function formatLocalScans(localScans: ScannedDelivery[]): ParcelListRow[]
       stop_id: scan.stop_id,
       stop_status: scan.stop_status,
       syncLabel: localStatusLabel(scan),
+      description: enriched.description ?? undefined,
       order: {
         id: enriched.orderId ?? undefined,
         customer: enriched.customer ? { name: enriched.customer } : { name: 'Entrega local' },
-        receiver: enriched.city ? { city: enriched.city } : undefined,
+        receiver,
         agency: 'Este dispositivo',
       },
     };

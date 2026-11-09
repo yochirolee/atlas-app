@@ -234,10 +234,153 @@ export function LumaDivider({ inset = false }: LumaDividerProps): React.JSX.Elem
   );
 }
 
+type IoniconName = keyof typeof Ionicons.glyphMap;
+
+interface LumaListRowProps {
+  title: string;
+  subtitle?: string;
+  /** Circular avatar icon (used when initials are not set). */
+  icon?: IoniconName;
+  /** Initials shown in the avatar (takes priority over icon). */
+  initials?: string;
+  /** solid = primary fill + contrast glyph; soft = muted fill. */
+  avatarTone?: "solid" | "soft";
+  avatarColor?: string;
+  avatarBackground?: string;
+  trailing?: React.ReactNode;
+  trailingIcon?: IoniconName | null;
+  /** Optional content inline after the title (e.g. status badge). */
+  titleAccessory?: React.ReactNode;
+  /** Optional content on the right of the subtitle line (e.g. date). */
+  subtitleAccessory?: React.ReactNode;
+  /** Optional third line under the subtitle (e.g. status badge). */
+  footer?: React.ReactNode;
+  onPress?: () => void;
+  onTrailingPress?: () => void;
+  /** Soft rounded panel like a featured list card. */
+  emphasized?: boolean;
+  /** Hide the leading avatar (title-only rows). Default true. */
+  showAvatar?: boolean;
+  disabled?: boolean;
+}
+
+function initialsFromTitle(title: string): string {
+  const parts = title.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
+}
+
+/**
+ * Clean list row — circular avatar, title/subtitle, trailing action.
+ * Flat (no card chrome) so lists read like a professional contacts feed.
+ */
+export function LumaListRow({
+  title,
+  subtitle,
+  icon,
+  initials,
+  avatarTone = "solid",
+  avatarColor,
+  avatarBackground,
+  trailing,
+  trailingIcon = "information-circle-outline",
+  titleAccessory,
+  subtitleAccessory,
+  footer,
+  onPress,
+  onTrailingPress,
+  emphasized = false,
+  showAvatar = true,
+  disabled = false,
+}: LumaListRowProps): React.JSX.Element {
+  const { Colors } = useTheme();
+  const solid = avatarTone === "solid";
+  const avatarBg = avatarBackground ?? (solid ? Colors.textPrimary : Colors.elevated);
+  const avatarFg = avatarColor ?? (solid ? Colors.bg : Colors.textPrimary);
+  const showIcon = Boolean(icon) && !initials;
+  const mark = initials
+    ? initials.replace(/\s+/g, "").slice(0, 2).toUpperCase()
+    : showIcon
+      ? ""
+      : initialsFromTitle(title);
+
+  const avatar = showAvatar ? (
+    <View style={[listStyles.avatar, { backgroundColor: avatarBg }]}>
+      {showIcon ? (
+        <Ionicons name={icon!} size={16} color={avatarFg} />
+      ) : (
+        <Text style={[listStyles.avatarText, { color: avatarFg }]}>{mark}</Text>
+      )}
+    </View>
+  ) : null;
+
+  const trailingNode =
+    trailing ??
+    (trailingIcon ? (
+      <TouchableOpacity
+        onPress={onTrailingPress ?? onPress}
+        disabled={disabled || (!onTrailingPress && !onPress)}
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        accessibilityRole="button"
+      >
+        <Ionicons name={trailingIcon} size={22} color={Colors.textMuted} />
+      </TouchableOpacity>
+    ) : null);
+
+  const body = (
+    <>
+      {avatar}
+      <View style={listStyles.textCol}>
+        <View style={listStyles.titleRow}>
+          <Text style={[listStyles.title, { color: Colors.textPrimary }]} numberOfLines={1}>
+            {title}
+          </Text>
+          {titleAccessory ? <View style={listStyles.rowAccessory}>{titleAccessory}</View> : null}
+        </View>
+        {subtitle || subtitleAccessory ? (
+          <View style={listStyles.subtitleRow}>
+            {subtitle ? (
+              <Text style={[listStyles.subtitle, { color: Colors.textMuted, flex: 1 }]} numberOfLines={1}>
+                {subtitle}
+              </Text>
+            ) : (
+              <View style={{ flex: 1 }} />
+            )}
+            {subtitleAccessory ? <View style={listStyles.rowAccessory}>{subtitleAccessory}</View> : null}
+          </View>
+        ) : null}
+        {footer ? <View style={listStyles.footer}>{footer}</View> : null}
+      </View>
+      {trailingNode}
+    </>
+  );
+
+  const rowStyle = [
+    listStyles.row,
+    emphasized && {
+      backgroundColor: Colors.elevated,
+      borderRadius: Radius["2xl"],
+      paddingHorizontal: 14,
+      marginBottom: 8,
+    },
+  ];
+
+  if (!onPress) {
+    return <View style={rowStyle}>{body}</View>;
+  }
+
+  return (
+    <TouchableOpacity style={rowStyle} onPress={onPress} disabled={disabled} activeOpacity={0.7}>
+      {body}
+    </TouchableOpacity>
+  );
+}
+
 export function lumaPrimaryButtonStyle(C: AppColors) {
   return {
     backgroundColor: C.primary,
-    borderRadius: Radius.pill,
+    borderRadius: Radius.control,
     paddingVertical: 14,
     paddingHorizontal: 20,
     alignItems: 'center' as const,
@@ -250,6 +393,35 @@ export function lumaPrimaryButtonTextStyle(C: AppColors) {
     color: C.primaryText,
     fontSize: 15,
     fontWeight: '700' as const,
+  };
+}
+
+/** Shared text-field chrome — same radius family as primary buttons. */
+export function lumaInputStyle(C: AppColors) {
+  return {
+    borderRadius: Radius.control,
+    borderWidth: 1,
+    borderColor: C.cardBorder,
+    backgroundColor: C.elevated,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    fontSize: 16,
+    fontWeight: '500' as const,
+    color: C.textPrimary,
+  };
+}
+
+export function lumaInputWrapStyle(C: AppColors) {
+  return {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: Spacing.sm,
+    borderRadius: Radius.control,
+    borderWidth: 1,
+    borderColor: C.cardBorder,
+    backgroundColor: C.elevated,
+    paddingHorizontal: Spacing.md,
+    minHeight: 52,
   };
 }
 
@@ -347,5 +519,61 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     marginVertical: Spacing.sm,
+  },
+});
+
+const listStyles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 4,
+  },
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: {
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.2,
+  },
+  textCol: {
+    flex: 1,
+    gap: 3,
+    minWidth: 0,
+  },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  subtitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  title: {
+    fontSize: 16,
+    fontWeight: "700",
+    letterSpacing: -0.2,
+    flexShrink: 1,
+  },
+  rowAccessory: {
+    marginLeft: "auto",
+    flexShrink: 0,
+  },
+  subtitle: {
+    fontSize: 13,
+    fontWeight: "400",
+    lineHeight: 18,
+  },
+  footer: {
+    marginTop: 8,
+    alignSelf: "flex-start",
   },
 });
