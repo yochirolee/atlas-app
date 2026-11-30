@@ -186,13 +186,10 @@ export function HistoryRow({ item, type, onPress }: HistoryRowProps): React.JSX.
                      </Text>
                   ) : null}
                   <View
-                     style={[
-                        styles.statusBadge,
-                        { borderColor: Colors.cardBorder, backgroundColor: Colors.elevated },
-                     ]}
+                     style={[styles.statusBadge, { backgroundColor: config.color + "1F" }]}
                   >
                      <View style={[styles.statusDot, { backgroundColor: config.color }]} />
-                     <Text style={[styles.statusBadgeText, { color: Colors.textSecondary }]}>
+                     <Text style={[styles.statusBadgeText, { color: config.color }]}>
                         {config.label}
                      </Text>
                   </View>
@@ -253,7 +250,6 @@ function makeStyles(C: AppColors) {
          flexDirection: "row",
          alignItems: "center",
          paddingVertical: 12,
-         paddingHorizontal: 4,
          gap: 12,
          minHeight: 72,
       },
@@ -274,8 +270,8 @@ function makeStyles(C: AppColors) {
          paddingRight: 8,
       },
       title: {
-         fontSize: 17,
-         fontWeight: "600",
+         fontSize: 16,
+         fontWeight: "700",
          letterSpacing: -0.2,
          color: C.textPrimary,
       },
@@ -307,10 +303,9 @@ function makeStyles(C: AppColors) {
          flexDirection: "row",
          alignItems: "center",
          gap: 4,
-         paddingHorizontal: 7,
-         paddingVertical: 2,
+         paddingHorizontal: 8,
+         paddingVertical: 3,
          borderRadius: Radius.pill,
-         borderWidth: StyleSheet.hairlineWidth,
       },
       statusDot: {
          width: 5,
@@ -318,13 +313,13 @@ function makeStyles(C: AppColors) {
          borderRadius: 3,
       },
       statusBadgeText: {
-         fontSize: 9,
+         fontSize: 10,
          fontWeight: "700",
          textTransform: "uppercase",
-         letterSpacing: 0.2,
+         letterSpacing: 0.3,
       },
       description: {
-         fontSize: 15,
+         fontSize: 14,
          fontWeight: "400",
          lineHeight: 20,
          letterSpacing: -0.1,

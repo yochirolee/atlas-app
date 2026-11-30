@@ -4,6 +4,7 @@ import { useAppStore } from "@/stores/app-store";
 import type { Agency, User } from "@/data/types";
 import { useRouter } from "expo-router";
 import { queryClient } from "@/lib/query-client";
+import { unregisterPushNotifications } from "@/lib/pushNotifications";
 import { userKeys, agencyKeys } from "@/lib/query-keys";
 import { Alert } from "react-native";
 
@@ -61,7 +62,10 @@ export const useLoginMutation = () => {
 export const useLogOut = () => {
    const router = useRouter();
    return useMutation({
-      mutationFn: () => api.users.signOut(),
+      mutationFn: async () => {
+         await unregisterPushNotifications();
+         return api.users.signOut();
+      },
       onSuccess: () => {
          useAppStore.getState().clearAll();
          queryClient.clear();

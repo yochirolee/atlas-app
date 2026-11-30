@@ -5,7 +5,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   FlatList,
-  StatusBar,
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
@@ -17,7 +16,7 @@ import { Spacing, Radius, Shadows, AppColors } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import api from '../../services/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { LumaListRow } from '../../components/luma-ui';
+import { LumaListRow, LumaScreenHeader, LumaStatusPill, LumaGroupSeparator, lumaGroupedRowStyle } from '../../components/luma-ui';
 
 export default function PalletList() {
   const router = useRouter();
@@ -43,7 +42,7 @@ export default function PalletList() {
 
   const pallets = data?.rows || [];
 
-  const renderPallet = ({ item }: { item: any }) => {
+  const renderPallet = ({ item, index }: { item: any; index: number }): React.JSX.Element => {
     const count = item.parcels_count ?? item.parcel_count ?? item._count?.parcels ?? 0;
     const agency = item.agency?.name || 'Unknown Agency';
     const dateLabel = new Date(item.created_at).toLocaleDateString();
@@ -61,6 +60,7 @@ export default function PalletList() {
           : 'apps-outline';
 
     return (
+      <View style={lumaGroupedRowStyle(Colors, index, pallets.length)}>
       <LumaListRow
         title={`Pallet #${item.id}`}
         subtitle={`${agency} · ${count} parcels`}
@@ -68,33 +68,21 @@ export default function PalletList() {
         avatarTone="soft"
         avatarColor={statusColor}
         avatarBackground={statusColor + '18'}
-        titleAccessory={
-          <View style={[styles.statusBadge, { borderColor: Colors.cardBorder, backgroundColor: Colors.elevated }]}>
-            <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-            <Text style={[styles.statusBadgeText, { color: Colors.textSecondary }]}>{item.status}</Text>
-          </View>
-        }
+        titleAccessory={<LumaStatusPill label={item.status} color={statusColor} />}
         subtitleAccessory={
           <Text style={[styles.dateText, { color: Colors.textMuted }]}>{dateLabel}</Text>
         }
         trailing={<Ionicons name="chevron-forward" size={22} color={Colors.textMuted} />}
         onPress={() => router.push({ pathname: '/pallets/[id]', params: { id: item.id.toString() } })}
       />
+      </View>
     );
   };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      <StatusBar barStyle="dark-content" />
       
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => goBackOr(router, '/')}>
-          <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Pallets</Text>
-        <View style={{ width: 44 }} />
-      </View>
+      <LumaScreenHeader title="Pallets" onBack={() => goBackOr(router, '/')} />
 
       {isLoading ? (
         <View style={styles.center}>
@@ -118,6 +106,7 @@ export default function PalletList() {
           data={pallets}
           keyExtractor={(item) => item.id.toString()}
           renderItem={renderPallet}
+          ItemSeparatorComponent={() => <LumaGroupSeparator />}
           contentContainerStyle={styles.listContent}
           refreshControl={
             <RefreshControl refreshing={isLoading} onRefresh={() => { void refetch(); }} tintColor={Colors.primary} />
@@ -125,7 +114,7 @@ export default function PalletList() {
         />
       )}
 
-      {/* FAB — Uber Black */}
+      {/* FAB */}
       <TouchableOpacity
         style={[styles.fab, { backgroundColor: Colors.primary }]}
         onPress={() => createMutation.mutate()}
@@ -164,7 +153,7 @@ function makeStyles(Colors: AppColors) {
     borderRadius: Radius.control,
   },
   createBtnText: { fontWeight: '600', fontSize: 15 },
-  listContent: { paddingHorizontal: Spacing.md, paddingTop: 4, paddingBottom: 100 },
+  listContent: { paddingHorizontal: Spacing.md, paddingTop: 8, paddingBottom: 110 },
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   FlatList,
   ScrollView,
-  StatusBar,
   ActivityIndicator,
   RefreshControl,
   Modal,
@@ -24,7 +23,7 @@ import { Spacing, Radius, Shadows, AppColors } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import api from '../../services/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { LumaListRow } from '../../components/luma-ui';
+import { LumaListRow, LumaScreenHeader, LumaHeaderButton, LumaStatusPill, LumaGroupSeparator, lumaGroupedRowStyle } from '../../components/luma-ui';
 import {
   clearReceiveDraft,
   listReceiveDrafts,
@@ -223,7 +222,7 @@ export default function DispatchList() {
     icon: 'phone-portrait-outline',
   });
 
-  const renderDispatch = ({ item }: { item: any }) => {
+  const renderDispatch = ({ item, index }: { item: any; index: number }): React.JSX.Element => {
     const parcelCount = item.declared_parcels_count ?? item.parcels_count ?? item._count?.parcels ?? 0;
     const isReceived = item.status === 'RECEIVED';
     const receivable = isReceivableStatus(item.status);
@@ -236,7 +235,7 @@ export default function DispatchList() {
         : item.status === 'LOADING'
           ? Colors.amber
           : receivable
-            ? Colors.cyan
+            ? Colors.primary
             : Colors.textMuted;
     const statusIcon =
       item.status === 'RECEIVED'
@@ -248,19 +247,32 @@ export default function DispatchList() {
             : 'ellipse-outline';
 
     return (
+      <View style={[lumaGroupedRowStyle(Colors, index, dispatches.length), { paddingHorizontal: 10 }]}>
       <LumaListRow
         title={`Dispatch #${item.id}`}
-        subtitle={`${agency} · ${parcelCount} parcels`}
+        subtitle={agency}
+        footer={
+          <View style={styles.rowMeta}>
+            <View style={styles.rowMetaItem}>
+              <Ionicons name="cube-outline" size={13} color={Colors.textSecondary} />
+              <Text style={styles.rowMetaText}>
+                {parcelCount} {parcelCount === 1 ? 'parcel' : 'parcels'}
+              </Text>
+            </View>
+            {item.declared_weight ? (
+              <View style={styles.rowMetaItem}>
+                <Ionicons name="scale-outline" size={13} color={Colors.textSecondary} />
+                <Text style={styles.rowMetaText}>{item.declared_weight} lbs</Text>
+              </View>
+            ) : null}
+          </View>
+        }
         icon={statusIcon as any}
         avatarTone="soft"
         avatarColor={statusColor}
         avatarBackground={statusColor + '18'}
-        titleAccessory={
-          <View style={[styles.statusBadge, { borderColor: Colors.cardBorder, backgroundColor: Colors.elevated }]}>
-            <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-            <Text style={[styles.statusBadgeText, { color: Colors.textSecondary }]}>{item.status}</Text>
-          </View>
-        }
+        avatarSize={28}
+        titleAccessory={<LumaStatusPill label={item.status} color={statusColor} />}
         subtitleAccessory={
           <Text style={[styles.dateText, { color: Colors.textMuted }]}>{dateLabel}</Text>
         }
@@ -283,27 +295,29 @@ export default function DispatchList() {
               )}
             </TouchableOpacity>
           ) : (
-            <Ionicons name="chevron-forward" size={22} color={Colors.textMuted} />
+            <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
           )
         }
       />
+      </View>
     );
   };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      <StatusBar barStyle="dark-content" />
 
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => goBackOr(router, '/')}>
-          <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Dispatches</Text>
-        <TouchableOpacity style={styles.headerReceiveBtn} onPress={openReceiveSheet}>
-          <Ionicons name="cloud-download-outline" size={20} color={Colors.green} />
-        </TouchableOpacity>
-      </View>
+      <LumaScreenHeader
+        title="Dispatches"
+        onBack={() => goBackOr(router, '/')}
+        right={
+          <LumaHeaderButton
+            icon="cloud-download-outline"
+            color={Colors.green}
+            onPress={openReceiveSheet}
+            accessibilityLabel="Receive"
+          />
+        }
+      />
 
       {isLoading ? (
         <View style={styles.center}>
@@ -327,6 +341,7 @@ export default function DispatchList() {
           data={dispatches}
           keyExtractor={(item) => item.id.toString()}
           renderItem={renderDispatch}
+          ItemSeparatorComponent={() => <LumaGroupSeparator inset={54} />}
           contentContainerStyle={styles.listContent}
           refreshControl={
             <RefreshControl
@@ -341,7 +356,7 @@ export default function DispatchList() {
         />
       )}
 
-      {/* FAB — Uber Black */}
+      {/* FAB */}
       <TouchableOpacity
         style={[styles.fab, { backgroundColor: Colors.primary }]}
         onPress={() => createMutation.mutate()}
@@ -512,8 +527,8 @@ export default function DispatchList() {
                 router.push('/dispatches/receive' as any);
               }}
             >
-              <View style={[styles.receiveIcon, { backgroundColor: Colors.cyanDim }]}>
-                <Ionicons name="scan-outline" size={18} color={Colors.cyan} />
+              <View style={[styles.receiveIcon, { backgroundColor: Colors.primaryDim }]}>
+                <Ionicons name="scan-outline" size={18} color={Colors.primary} />
               </View>
               <View style={styles.receiveCardCopy}>
                 <Text style={styles.receiveCardTitle}>Without dispatch</Text>
@@ -564,6 +579,26 @@ function makeStyles(Colors: AppColors) {
     fontSize: 12,
     fontWeight: '500',
   },
+  rowMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: 2,
+  },
+  rowMetaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.elevated,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+  },
+  rowMetaText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+  },
   sheetWrap: { flex: 1, justifyContent: 'flex-end' },
   sheetBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: {
@@ -572,14 +607,12 @@ function makeStyles(Colors: AppColors) {
     borderTopRightRadius: 24,
     paddingHorizontal: Spacing.md,
     paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: Colors.cardBorder,
   },
   sheetHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Colors.cardBorder,
+    width: 36,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: Colors.separator,
     alignSelf: 'center',
     marginBottom: 14,
   },
@@ -635,9 +668,7 @@ function makeStyles(Colors: AppColors) {
     alignItems: 'center',
     gap: 8,
     backgroundColor: Colors.elevated,
-    borderRadius: Radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Colors.cardBorder,
+    borderRadius: Radius.xl,
     paddingVertical: 12,
     paddingLeft: Spacing.md,
     paddingRight: 10,
@@ -676,9 +707,7 @@ function makeStyles(Colors: AppColors) {
   },
   receiveCard: {
     backgroundColor: Colors.elevated,
-    borderRadius: Radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Colors.cardBorder,
+    borderRadius: Radius.xl,
     padding: Spacing.md,
     gap: 12,
     marginBottom: 10,
@@ -760,9 +789,7 @@ function makeStyles(Colors: AppColors) {
     alignItems: 'center',
     gap: 12,
     backgroundColor: Colors.elevated,
-    borderRadius: Radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Colors.cardBorder,
+    borderRadius: Radius.xl,
     padding: Spacing.md,
   },
   headerTitle: { fontSize: 20, fontWeight: '700', color: Colors.textPrimary, letterSpacing: -0.5 },
@@ -776,7 +803,7 @@ function makeStyles(Colors: AppColors) {
     borderRadius: Radius.control,
   },
   createBtnText: { fontWeight: '600', fontSize: 15 },
-  listContent: { paddingHorizontal: Spacing.md, paddingTop: 4, paddingBottom: 100 },
+  listContent: { paddingHorizontal: 10, paddingTop: 8, paddingBottom: 110 },
   fab: {
     position: 'absolute',
     bottom: 32,

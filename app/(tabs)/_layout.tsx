@@ -1,5 +1,5 @@
 import { Tabs, useRootNavigationState } from 'expo-router';
-import { Platform } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../hooks/useTheme';
 import { useTabBarInsets } from '../../hooks/useTabBarInsets';
@@ -24,7 +24,7 @@ export default function TabLayout() {
         tabBarStyle: {
           backgroundColor: Colors.tabBar,
           borderTopColor: Colors.tabBarBorder,
-          borderTopWidth: 1,
+          borderTopWidth: StyleSheet.hairlineWidth,
           paddingTop: 8,
           paddingBottom: bottomInset,
           height: tabBarHeight,
@@ -33,8 +33,9 @@ export default function TabLayout() {
           ...(Platform.OS === 'android' ? { marginBottom: 0 } : {}),
         },
         tabBarLabelStyle: {
-          fontSize: 11,
+          fontSize: 10.5,
           fontWeight: '600',
+          letterSpacing: 0.1,
           marginTop: -2,
         },
       }}

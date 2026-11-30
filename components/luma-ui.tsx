@@ -9,8 +9,134 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Radius, Spacing, AppColors } from '../constants/theme';
+import { Radius, Spacing, Shadows, AppColors } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
+
+/** Grouped card chrome: white on gray (light) / #1C1C1E on black (dark), hairline + whisper shadow. */
+export function lumaCardStyle(C: AppColors): ViewStyle {
+  return {
+    backgroundColor: C.card,
+    borderRadius: Radius.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: C.cardBorder,
+    ...Shadows.card,
+  };
+}
+
+/** iOS grouped-list segment: rounds the first/last row so a FlatList reads as one card. */
+export function lumaGroupedRowStyle(C: AppColors, index: number, count: number): ViewStyle {
+  return {
+    backgroundColor: C.card,
+    paddingHorizontal: 14,
+    borderTopLeftRadius: index === 0 ? Radius.card : 0,
+    borderTopRightRadius: index === 0 ? Radius.card : 0,
+    borderBottomLeftRadius: index === count - 1 ? Radius.card : 0,
+    borderBottomRightRadius: index === count - 1 ? Radius.card : 0,
+  };
+}
+
+/** Hairline between grouped rows, inset past the leading avatar. */
+export function LumaGroupSeparator({ inset = 66 }: { inset?: number }): React.JSX.Element {
+  const { Colors } = useTheme();
+  return (
+    <View style={{ backgroundColor: Colors.card }}>
+      <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: Colors.separator, marginLeft: inset }} />
+    </View>
+  );
+}
+
+interface LumaScreenHeaderProps {
+  title: string;
+  onBack?: () => void;
+  right?: React.ReactNode;
+}
+
+/** Stack header: round back button · centered title · optional trailing action. */
+export function LumaScreenHeader({ title, onBack, right }: LumaScreenHeaderProps): React.JSX.Element {
+  const { Colors } = useTheme();
+  return (
+    <View style={styles.screenHeader}>
+      <View style={styles.screenHeaderSlot}>
+        {onBack ? (
+          <TouchableOpacity
+            style={[lumaCardStyle(Colors), styles.screenHeaderBtn]}
+            onPress={onBack}
+            accessibilityLabel="Back"
+          >
+            <Ionicons name="chevron-back" size={22} color={Colors.textPrimary} />
+          </TouchableOpacity>
+        ) : null}
+      </View>
+      <Text style={[styles.screenHeaderTitle, { color: Colors.textPrimary }]} numberOfLines={1}>
+        {title}
+      </Text>
+      <View style={[styles.screenHeaderSlot, { alignItems: 'flex-end' }]}>{right}</View>
+    </View>
+  );
+}
+
+/** Round header action matching the back button. */
+export function LumaHeaderButton({
+  icon,
+  onPress,
+  color,
+  accessibilityLabel,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress: () => void;
+  color?: string;
+  accessibilityLabel?: string;
+}): React.JSX.Element {
+  const { Colors } = useTheme();
+  return (
+    <TouchableOpacity
+      style={[lumaCardStyle(Colors), styles.screenHeaderBtn]}
+      onPress={onPress}
+      accessibilityLabel={accessibilityLabel}
+    >
+      <Ionicons name={icon} size={20} color={color ?? Colors.primary} />
+    </TouchableOpacity>
+  );
+}
+
+/** Tinted status pill — status color text on a 12% fill of the same color. */
+export function LumaStatusPill({ label, color }: { label: string; color: string }): React.JSX.Element {
+  return (
+    <View style={[styles.statusPill, { backgroundColor: color + '1F' }]}>
+      <View style={[styles.statusPillDot, { backgroundColor: color }]} />
+      <Text style={[styles.statusPillText, { color }]} numberOfLines={1}>
+        {label.replace(/_/g, ' ')}
+      </Text>
+    </View>
+  );
+}
+
+interface LumaSectionHeaderProps {
+  title: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  style?: StyleProp<ViewStyle>;
+}
+
+/** "Agent decisions ........ See more" — bold title with muted trailing action. */
+export function LumaSectionHeader({
+  title,
+  actionLabel,
+  onAction,
+  style,
+}: LumaSectionHeaderProps): React.JSX.Element {
+  const { Colors } = useTheme();
+  return (
+    <View style={[styles.sectionHeader, style]}>
+      <Text style={[styles.sectionHeaderTitle, { color: Colors.textPrimary }]}>{title}</Text>
+      {actionLabel && onAction ? (
+        <TouchableOpacity onPress={onAction} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Text style={[styles.sectionHeaderAction, { color: Colors.textMuted }]}>{actionLabel}</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
 
 interface LumaCardProps {
   title?: string;
@@ -22,13 +148,7 @@ interface LumaCardProps {
 export function LumaCard({ title, subtitle, children, style }: LumaCardProps): React.JSX.Element {
   const { Colors } = useTheme();
   return (
-    <View
-      style={[
-        styles.card,
-        { backgroundColor: Colors.card, borderColor: Colors.cardBorder },
-        style,
-      ]}
-    >
+    <View style={[lumaCardStyle(Colors), styles.card, style]}>
       {title ? <Text style={[styles.cardTitle, { color: Colors.textPrimary }]}>{title}</Text> : null}
       {subtitle ? (
         <Text style={[styles.cardSubtitle, { color: Colors.textMuted }]}>{subtitle}</Text>
@@ -227,8 +347,8 @@ export function LumaDivider({ inset = false }: LumaDividerProps): React.JSX.Elem
     <View
       style={[
         styles.divider,
-        { backgroundColor: Colors.cardBorder },
-        inset && { marginLeft: 52 },
+        { backgroundColor: Colors.separator },
+        inset && { marginLeft: 52, marginVertical: 0 },
       ]}
     />
   );
@@ -247,6 +367,8 @@ interface LumaListRowProps {
   avatarTone?: "solid" | "soft";
   avatarColor?: string;
   avatarBackground?: string;
+  /** Avatar diameter in px. Default 36. */
+  avatarSize?: number;
   trailing?: React.ReactNode;
   trailingIcon?: IoniconName | null;
   /** Optional content inline after the title (e.g. status badge). */
@@ -283,6 +405,7 @@ export function LumaListRow({
   avatarTone = "solid",
   avatarColor,
   avatarBackground,
+  avatarSize = 36,
   trailing,
   trailingIcon = "information-circle-outline",
   titleAccessory,
@@ -296,8 +419,8 @@ export function LumaListRow({
 }: LumaListRowProps): React.JSX.Element {
   const { Colors } = useTheme();
   const solid = avatarTone === "solid";
-  const avatarBg = avatarBackground ?? (solid ? Colors.textPrimary : Colors.elevated);
-  const avatarFg = avatarColor ?? (solid ? Colors.bg : Colors.textPrimary);
+  const avatarBg = avatarBackground ?? (solid ? Colors.primaryDim : Colors.elevated);
+  const avatarFg = avatarColor ?? (solid ? Colors.primary : Colors.textPrimary);
   const showIcon = Boolean(icon) && !initials;
   const mark = initials
     ? initials.replace(/\s+/g, "").slice(0, 2).toUpperCase()
@@ -306,9 +429,14 @@ export function LumaListRow({
       : initialsFromTitle(title);
 
   const avatar = showAvatar ? (
-    <View style={[listStyles.avatar, { backgroundColor: avatarBg }]}>
+    <View
+      style={[
+        listStyles.avatar,
+        { backgroundColor: avatarBg, width: avatarSize, height: avatarSize, borderRadius: avatarSize / 2 },
+      ]}
+    >
       {showIcon ? (
-        <Ionicons name={icon!} size={16} color={avatarFg} />
+        <Ionicons name={icon!} size={Math.round(avatarSize * 0.44)} color={avatarFg} />
       ) : (
         <Text style={[listStyles.avatarText, { color: avatarFg }]}>{mark}</Text>
       )}
@@ -427,9 +555,65 @@ export function lumaInputWrapStyle(C: AppColors) {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: Radius.card,
-    borderWidth: 1,
     padding: 20,
+  },
+  screenHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.md,
+    height: 56,
+  },
+  screenHeaderSlot: {
+    width: 80,
+    justifyContent: 'center',
+  },
+  screenHeaderBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  screenHeaderTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+  },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radius.pill,
+  },
+  statusPillDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+  },
+  statusPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  sectionHeaderTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+  },
+  sectionHeaderAction: {
+    fontSize: 14,
+    fontWeight: '500',
   },
   cardTitle: {
     fontSize: 17,

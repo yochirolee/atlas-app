@@ -13,6 +13,9 @@ import { initDeliveryListeners } from '../services/delivery-listeners';
 import { StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
+import * as Notifications from 'expo-notifications';
+import { registerForPushNotifications, resolvePushRoute } from '../lib/pushNotifications';
+import { notificationKeys } from '../hooks/useNotifications';
 
 // Keep the splash screen visible while we fetch resources or wait for navigation.
 // Rejections are expected in Expo Go / after JS reloads (no native splash registered).
@@ -52,6 +55,45 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 }
 
 
+/** Registers this device for push once signed in and routes tapped notifications. */
+function PushNotificationsBridge(): null {
+  const session = useAppStore((state) => state.session);
+  const router = useRouter();
+  const rootNavigationState = useRootNavigationState();
+  const navReady = Boolean(rootNavigationState?.key);
+
+  useEffect(() => {
+    if (session) void registerForPushNotifications();
+  }, [session]);
+
+  useEffect(() => {
+    if (!navReady || !session) return;
+
+    const open = (response: Notifications.NotificationResponse | null): void => {
+      const route = response ? resolvePushRoute(response) : null;
+      if (route) router.push(route as any);
+    };
+
+    const last = Notifications.getLastNotificationResponse();
+    if (last) {
+      open(last);
+      Notifications.clearLastNotificationResponse();
+    }
+    const sub = Notifications.addNotificationResponseReceivedListener(open);
+    return () => sub.remove();
+  }, [navReady, session, router]);
+
+  useEffect(() => {
+    if (!session) return;
+    const sub = Notifications.addNotificationReceivedListener(() => {
+      void queryClient.invalidateQueries({ queryKey: notificationKeys.all });
+    });
+    return () => sub.remove();
+  }, [session]);
+
+  return null;
+}
+
 export default function RootLayout() {
   const isDarkMode = useAppStore((state) => state.isDarkMode);
 
@@ -66,6 +108,7 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <AuthGuard>
           <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
+          <PushNotificationsBridge />
           <Slot />
         </AuthGuard>
       </SafeAreaProvider>

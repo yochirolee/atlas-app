@@ -19,7 +19,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { goBackOr } from "../../lib/navigation-back";
 import { BlurView } from "expo-blur";
-import { Spacing, Radius, AppColors } from "../../constants/theme";
+import { Spacing, Radius, Shadows, AppColors } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
 import { useScannerChrome } from "../../hooks/useScannerChrome";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -642,14 +642,14 @@ function makeStyles(Colors: AppColors, chrome: ReturnType<typeof useScannerChrom
          flexDirection: "row",
          alignItems: "center",
          backgroundColor: chrome.panelBg,
-         borderWidth: 1,
+         borderWidth: StyleSheet.hairlineWidth,
          borderColor: chrome.panelBorder,
-         borderRadius: Radius.md,
+         borderRadius: Radius.xl,
          paddingVertical: 12,
          paddingHorizontal: Spacing.sm,
       },
       statItem: { flex: 1, alignItems: "center", minWidth: 0 },
-      statVal: { fontSize: 20, fontWeight: "900", color: chrome.chromeFg },
+      statVal: { fontSize: 20, fontWeight: "800", color: chrome.chromeFg },
       statValWeight: { fontSize: 18 },
       statLab: {
          fontSize: 9,
@@ -658,7 +658,7 @@ function makeStyles(Colors: AppColors, chrome: ReturnType<typeof useScannerChrom
          textTransform: "uppercase",
          marginTop: 2,
       },
-      statDivider: { width: 1, height: 30, backgroundColor: chrome.panelBorder },
+      statDivider: { width: StyleSheet.hairlineWidth, height: 30, backgroundColor: chrome.panelBorder },
       viewListBtn: {
          flexDirection: "row",
          alignItems: "center",
@@ -676,21 +676,21 @@ function makeStyles(Colors: AppColors, chrome: ReturnType<typeof useScannerChrom
       sheetBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.45)" },
       sheet: {
          backgroundColor: Colors.card,
-         borderTopLeftRadius: 24,
-         borderTopRightRadius: 24,
+         borderTopLeftRadius: 28,
+         borderTopRightRadius: 28,
          paddingHorizontal: Spacing.md,
          paddingTop: 10,
       },
       sheetHandle: {
-         width: 40,
-         height: 4,
-         borderRadius: 2,
-         backgroundColor: Colors.cardBorder,
+         width: 36,
+         height: 5,
+         borderRadius: 3,
+         backgroundColor: Colors.separator,
          alignSelf: "center",
          marginBottom: 14,
       },
       sheetHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 10 },
-      sheetTitle: { fontSize: 17, fontWeight: "800", color: Colors.textPrimary },
+      sheetTitle: { fontSize: 20, fontWeight: "700", letterSpacing: -0.3, color: Colors.textPrimary },
       sheetSummary: {
          fontSize: 12,
          fontWeight: "600",
@@ -706,8 +706,8 @@ function makeStyles(Colors: AppColors, chrome: ReturnType<typeof useScannerChrom
          marginBottom: 10,
       },
       sheetTab: { flex: 1, paddingVertical: 8, borderRadius: Radius.full, alignItems: "center" },
-      sheetTabActive: { backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.cardBorder },
-      sheetTabText: { fontSize: 12, fontWeight: "700", color: Colors.textMuted },
+      sheetTabActive: { backgroundColor: Colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: Colors.cardBorder, ...Shadows.card },
+      sheetTabText: { fontSize: 13, fontWeight: "700", color: Colors.textMuted },
       sheetTabTextActive: { color: Colors.textPrimary },
       sheetEmpty: { alignItems: "center", paddingVertical: 32, gap: 10 },
       sheetEmptyText: { fontSize: 13, fontWeight: "600", color: Colors.textMuted },

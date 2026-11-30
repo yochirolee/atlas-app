@@ -5,7 +5,6 @@ import {
    ScrollView,
    StyleSheet,
    TouchableOpacity,
-   StatusBar,
    Dimensions,
    ActivityIndicator,
    Image,
@@ -26,7 +25,8 @@ import { getPhotosByHbl, getLocationByHbl } from "../../../services/delivery-db"
 import { WebView } from "react-native-webview";
 import { LinearGradient } from "expo-linear-gradient";
 import { getStatusConfig } from "../../../constants/status";
-import { getEventStatusKey, getEventSubtitle, getLatestEvent, getDeliveryCoordinates, sortEventsNewestFirst, formatEventTimestamp, getEventBadgeLabel, getEventLabel, getEventPhotoUrls } from "../../../lib/tracking-events";
+import { getEventStatusKey, getEventSubtitle, getLatestEvent, getDeliveryCoordinates, sortEventsNewestFirst, formatEventTimestamp, getEventBadgeLabel, getEventLabel, getEventPhotoUrls, getEventTimestamp } from "../../../lib/tracking-events";
+import { formatTimestampParts } from "../../../lib/parse-timestamp";
 import {
    dialPhoneNumber,
    formatCityProvince,
@@ -41,9 +41,11 @@ import {
 } from "../../../lib/person";
 import { goBackOr, resolveReturnToParam } from "../../../lib/navigation-back";
 import { normalizeTrackingHbl } from "../../../lib/normalize-hbl";
+import { lumaCardStyle } from "../../../components/luma-ui";
 import { resolveParcelPhotos } from "../../../lib/resolve-parcel-photos";
 
 const { width } = Dimensions.get("window");
+const TIMELINE_PREVIEW_COUNT = 4;
 
 type DetailField = { label: string; value: string; icon: string };
 
@@ -150,88 +152,100 @@ function DetailsSection({
    const people: Array<{ role: string; person: PersonLike | undefined; withAddress: boolean }> = [];
    if (hasCustomer) people.push({ role: "Customer", person: customer, withAddress: false });
    if (hasReceiver) people.push({ role: "Receiver", person: receiver, withAddress: true });
-   const visibleFields = fields.filter((f) => f.value && f.value !== "--");
+   const visibleFields = fields.filter((f) => f.value && f.value !== "--" && f.label !== "Description");
+
+   const infoLine = (icon: string, text: string, key: string): React.JSX.Element => (
+      <View key={key} style={styles.personLine}>
+         <Ionicons name={icon as any} size={14} color={Colors.textMuted} style={styles.personLineIcon} />
+         <Text style={styles.personLineText}>{text}</Text>
+      </View>
+   );
 
    return (
-      <View style={styles.detailsCard}>
-         {people.map((row, index) => {
-            const name = formatPersonName(row.person);
-            const ci = getPersonCi(row.person);
-            const phone = formatPersonPhone(row.person);
-            const location = row.withAddress ? formatCityProvince(row.person) : null;
-            const address = row.withAddress ? getPersonAddress(row.person) : null;
-            const details = [ci ? `CI ${ci}` : null, phone, location].filter(Boolean).join(" · ");
-
-            return (
-               <View key={row.role}>
-                  {index > 0 ? <View style={styles.detailsDivider} /> : null}
-                  <View style={styles.peopleRow}>
-                     <View style={styles.peopleMain}>
-                        <Text style={styles.peopleRole}>{row.role}</Text>
-                        <Text style={styles.peopleName} numberOfLines={2}>
-                           {name || "—"}
-                        </Text>
-                        {details ? (
-                           <Text style={styles.peopleMeta} numberOfLines={2}>
-                              {details}
-                           </Text>
-                        ) : null}
-                        {address ? (
-                           <Text style={styles.peopleAddress} numberOfLines={3}>
-                              {address}
-                           </Text>
-                        ) : null}
+      <View style={styles.detailsWrap}>
+         {visibleFields.length > 0 ? (
+            <View style={styles.factGrid}>
+               {visibleFields.map((row) => (
+                  <View
+                     key={row.label}
+                     style={[styles.factTile, row.label === "Destination" && styles.factTileWide]}
+                  >
+                     <View style={styles.factIcon}>
+                        <Ionicons name={row.icon as any} size={16} color={Colors.primary} />
                      </View>
-                     {phone ? (
-                        <View style={styles.peopleActions}>
-                           <TouchableOpacity
-                              style={styles.peopleActionBtn}
-                              onPress={() => dialPhoneNumber(phone)}
-                              activeOpacity={0.8}
-                              accessibilityLabel={`Call ${row.role}`}
-                           >
-                              <Ionicons name="call-outline" size={16} color={Colors.textPrimary} />
-                           </TouchableOpacity>
-                           <TouchableOpacity
-                              style={[styles.peopleActionBtn, styles.peopleWhatsAppBtn]}
-                              onPress={() => openWhatsApp(phone)}
-                              activeOpacity={0.8}
-                              accessibilityLabel={`WhatsApp ${row.role}`}
-                           >
-                              <Ionicons name="logo-whatsapp" size={16} color="#FFFFFF" />
-                           </TouchableOpacity>
-                        </View>
-                     ) : null}
+                     <Text style={styles.factLabel}>{row.label}</Text>
+                     <Text style={styles.factValue} numberOfLines={2}>
+                        {row.value}
+                     </Text>
                   </View>
-               </View>
-            );
-         })}
-
-         {people.length === 0 ? (
-            <View style={styles.peopleRow}>
-               <Text style={styles.peopleMeta}>Customer and receiver details are not available.</Text>
+               ))}
             </View>
          ) : null}
 
-         {visibleFields.length > 0 ? (
-            <>
-               <View style={styles.detailsDivider} />
-               {visibleFields.map((row, index) => (
-                  <View key={row.label}>
+         <View style={styles.detailsCard}>
+            {people.map((row, index) => {
+               const name = formatPersonName(row.person);
+               const ci = getPersonCi(row.person);
+               const phone = formatPersonPhone(row.person);
+               const location = row.withAddress ? formatCityProvince(row.person) : null;
+               const address = row.withAddress ? getPersonAddress(row.person) : null;
+               const initials = (name || row.role)
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((part) => part.charAt(0).toUpperCase())
+                  .join("");
+
+               return (
+                  <View key={row.role}>
                      {index > 0 ? <View style={styles.detailsDividerInset} /> : null}
-                     <View style={styles.packageRow}>
-                        <View style={styles.packageRowLeft}>
-                           <Ionicons name={row.icon as any} size={14} color={Colors.textMuted} />
-                           <Text style={styles.packageRowLabel}>{row.label}</Text>
+                     <View style={styles.peopleRow}>
+                        <View style={styles.personAvatar}>
+                           <Text style={styles.personAvatarText}>{initials}</Text>
                         </View>
-                        <Text style={styles.packageRowValue} numberOfLines={3}>
-                           {row.value}
-                        </Text>
+                        <View style={styles.peopleMain}>
+                           <Text style={styles.peopleRole}>{row.role}</Text>
+                           <Text style={styles.peopleName} numberOfLines={2}>
+                              {name || "—"}
+                           </Text>
+                           <View style={styles.personLines}>
+                              {phone ? infoLine("call-outline", phone, "phone") : null}
+                              {ci ? infoLine("card-outline", `CI ${ci}`, "ci") : null}
+                              {location ? infoLine("navigate-outline", location, "location") : null}
+                              {address ? infoLine("home-outline", address, "address") : null}
+                           </View>
+                        </View>
+                        {phone ? (
+                           <View style={styles.peopleActions}>
+                              <TouchableOpacity
+                                 style={styles.peopleActionBtn}
+                                 onPress={() => dialPhoneNumber(phone)}
+                                 activeOpacity={0.8}
+                                 accessibilityLabel={`Call ${row.role}`}
+                              >
+                                 <Ionicons name="call" size={16} color={Colors.primary} />
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                 style={[styles.peopleActionBtn, styles.peopleWhatsAppBtn]}
+                                 onPress={() => openWhatsApp(phone)}
+                                 activeOpacity={0.8}
+                                 accessibilityLabel={`WhatsApp ${row.role}`}
+                              >
+                                 <Ionicons name="logo-whatsapp" size={17} color="#25D366" />
+                              </TouchableOpacity>
+                           </View>
+                        ) : null}
                      </View>
                   </View>
-               ))}
-            </>
-         ) : null}
+               );
+            })}
+
+            {people.length === 0 ? (
+               <View style={styles.peopleRow}>
+                  <Text style={styles.personLineText}>Customer and receiver details are not available.</Text>
+               </View>
+            ) : null}
+         </View>
       </View>
    );
 }
@@ -248,6 +262,7 @@ export default function PackageDetail() {
    const [localPhotos, setLocalPhotos] = useState<string[]>([]);
    const [deliveryLocation, setDeliveryLocation] = useState<{ latitude: number; longitude: number } | null>(null);
    const [isMapModalVisible, setIsMapModalVisible] = useState(false);
+   const [timelineExpanded, setTimelineExpanded] = useState(false);
    const [selectedPhotoIndex, setSelectedPhotoIndex] = useState<number | null>(null);
    const [galleryPhotos, setGalleryPhotos] = useState<string[]>([]);
 
@@ -401,9 +416,9 @@ export default function PackageDetail() {
    const agencyName = typeof data.agency === "object" ? (data.agency as any)?.name : data.agency || "--";
 
    const parcelFields: DetailField[] = [
+      { label: "Agency", value: agencyName, icon: "business-outline" },
       { label: "Description", value: parcel.description || "--", icon: "document-text-outline" },
       { label: "Weight", value: parcelWeight ? `${parcelWeight} lbs` : "--", icon: "scale-outline" },
-      { label: "Agency", value: agencyName, icon: "business-outline" },
       { label: "Destination", value: destination, icon: "location-outline" },
    ];
 
@@ -411,7 +426,6 @@ export default function PackageDetail() {
 
    return (
       <View style={[styles.container, { paddingTop: insets.top }]}>
-         <StatusBar barStyle="dark-content" />
 
          <View style={styles.header}>
             <TouchableOpacity style={styles.backBtn} onPress={handleBack}>
@@ -489,69 +503,88 @@ export default function PackageDetail() {
 
             {/* Timeline */}
             {timelineEvents.length > 0 ? (
-               <>
-                  <Text style={styles.blockTitle}>Timeline</Text>
-                  <View style={styles.timelineCard}>
-                     <View style={styles.timeline}>
-                        {timelineEvents.map((event: any, idx: number, arr: any[]) => {
-                           const eventSubtitle = getEventSubtitle(event);
-                           const eventPhotos = getEventPhotoUrls(event);
-                           const eventStatusKey = getEventStatusKey(event, event.status);
-                           const eventConfig = getStatusConfig(eventStatusKey);
-                           const isFirst = idx === 0;
-                           const isLast = idx === arr.length - 1;
-
-                           return (
-                              <View key={idx} style={styles.timelineEntry}>
-                                 <View style={styles.timelineRail}>
-                                    <View
-                                       style={
-                                          isFirst
-                                             ? [styles.timelineNodeActive, { backgroundColor: eventConfig.color }]
-                                             : styles.timelineNode
-                                       }
-                                    >
-                                       {isFirst ? <Ionicons name="checkmark" size={13} color="#FFFFFF" /> : null}
-                                    </View>
-                                    {!isLast ? <View style={styles.timelineConnector} /> : null}
-                                 </View>
-
-                                 <View style={styles.timelineMain}>
-                                    <View style={[styles.timelineBody, isLast && { paddingBottom: Spacing.sm }]}>
-                                       <Text style={styles.timelineTimestamp}>{formatEventTimestamp(event)}</Text>
-                                       <View style={styles.timelineBadgeRow}>
-                                          <View style={styles.timelineBadge}>
-                                             <Text style={styles.timelineBadgeText}>{getEventBadgeLabel(event)}</Text>
-                                             {eventPhotos.length > 0 ? (
-                                                <>
-                                                   <View style={styles.timelineBadgeDivider} />
-                                                   <TouchableOpacity
-                                                      style={styles.timelineProofTap}
-                                                      onPress={() => openPhotoGallery(eventPhotos, 0)}
-                                                      activeOpacity={0.75}
-                                                   >
-                                                      <Ionicons name="camera-outline" size={15} color={Colors.primary} />
-                                                      {eventPhotos.length > 1 ? (
-                                                         <Text style={styles.timelineProofCount}>{eventPhotos.length}</Text>
-                                                      ) : null}
-                                                   </TouchableOpacity>
-                                                </>
-                                             ) : null}
-                                          </View>
-                                       </View>
-                                       {eventSubtitle != null ? (
-                                          <View style={styles.timelineDescWrap}>
-                                             <Text style={styles.timelineDesc}>{eventSubtitle}</Text>
-                                          </View>
-                                       ) : null}
-                                    </View>
-                                 </View>
-                              </View>
-                           );
-                        })}
-                     </View>
+               <View style={styles.timelineCard}>
+                  <View style={styles.timelineHeader}>
+                     <Text style={styles.timelineHeaderTitle}>Timeline</Text>
+                     {timelineEvents.length > TIMELINE_PREVIEW_COUNT ? (
+                        <TouchableOpacity
+                           onPress={() => setTimelineExpanded((v) => !v)}
+                           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                           <Text style={styles.timelineHeaderAction}>
+                              {timelineExpanded ? "See less" : "See more"}
+                           </Text>
+                        </TouchableOpacity>
+                     ) : null}
                   </View>
-               </>
+
+                  {(timelineExpanded ? timelineEvents : timelineEvents.slice(0, TIMELINE_PREVIEW_COUNT)).map(
+                     (event: any, idx: number, arr: any[]) => {
+                        const eventSubtitle = getEventSubtitle(event);
+                        const eventPhotos = getEventPhotoUrls(event);
+                        const eventConfig = getStatusConfig(getEventStatusKey(event, event.status));
+                        const nextConfig =
+                           idx < arr.length - 1
+                              ? getStatusConfig(getEventStatusKey(arr[idx + 1], arr[idx + 1].status))
+                              : null;
+                        const isLatest = idx === 0;
+                        const isLast = idx === arr.length - 1;
+                        const parts = formatTimestampParts(getEventTimestamp(event));
+
+                        return (
+                           <View key={idx} style={styles.timelineEntry}>
+                              <View style={styles.timelineRail}>
+                                 <View style={[styles.timelineNode, { borderColor: eventConfig.color }]}>
+                                    {isLatest ? (
+                                       <View style={[styles.timelineNodeDot, { backgroundColor: eventConfig.color }]} />
+                                    ) : null}
+                                 </View>
+                                 {!isLast ? (
+                                    <View
+                                       style={[
+                                          styles.timelineConnector,
+                                          { backgroundColor: (nextConfig?.color ?? eventConfig.color) + "66" },
+                                       ]}
+                                    />
+                                 ) : null}
+                              </View>
+
+                              <View style={[styles.timelineBody, isLast && styles.timelineBodyLast]}>
+                                 <View style={styles.timelineRow}>
+                                    <View style={styles.timelineText}>
+                                       <Text style={styles.timelineKicker} numberOfLines={1}>
+                                          {getEventBadgeLabel(event).toLowerCase()}
+                                       </Text>
+                                       <Text style={styles.timelineTitle} numberOfLines={2}>
+                                          {getEventLabel(event)}
+                                       </Text>
+                                    </View>
+                                    <View style={styles.timelineWhen}>
+                                       <Text style={styles.timelineTime}>{parts?.time ?? formatEventTimestamp(event)}</Text>
+                                       {parts ? <Text style={styles.timelineDay}>{parts.day}</Text> : null}
+                                    </View>
+                                 </View>
+
+                                 {eventSubtitle != null ? <Text style={styles.timelineDesc}>{eventSubtitle}</Text> : null}
+
+                                 {eventPhotos.length > 0 ? (
+                                    <TouchableOpacity
+                                       style={styles.timelineProofTap}
+                                       onPress={() => openPhotoGallery(eventPhotos, 0)}
+                                       activeOpacity={0.75}
+                                    >
+                                       <Ionicons name="camera-outline" size={14} color={Colors.textPrimary} />
+                                       <Text style={styles.timelineProofCount}>
+                                          {eventPhotos.length} photo{eventPhotos.length > 1 ? "s" : ""}
+                                       </Text>
+                                    </TouchableOpacity>
+                                 ) : null}
+                              </View>
+                           </View>
+                        );
+                     },
+                  )}
+               </View>
             ) : null}
 
             {/* Delivery proof */}
@@ -665,10 +698,10 @@ function makeStyles(Colors: AppColors) {
          gap: Spacing.sm,
       },
       backBtn: {
-         width: 40,
-         height: 40,
+         ...lumaCardStyle(Colors),
+         width: 38,
+         height: 38,
          borderRadius: 999,
-         backgroundColor: Colors.elevated,
          alignItems: "center",
          justifyContent: "center",
       },
@@ -714,10 +747,7 @@ function makeStyles(Colors: AppColors) {
          flexDirection: "row",
          alignItems: "flex-start",
          gap: 14,
-         backgroundColor: Colors.card,
-         borderRadius: Radius.lg,
-         borderWidth: StyleSheet.hairlineWidth,
-         borderColor: Colors.cardBorder,
+         ...lumaCardStyle(Colors),
          padding: Spacing.md,
          marginTop: Spacing.xs,
       },
@@ -752,235 +782,257 @@ function makeStyles(Colors: AppColors) {
          marginTop: 2,
       },
       blockTitle: {
-         fontSize: 13,
-         fontWeight: "600",
-         color: Colors.textMuted,
-         textTransform: "uppercase",
-         letterSpacing: 0.4,
+         fontSize: 20,
+         fontWeight: "700",
+         color: Colors.textPrimary,
+         letterSpacing: -0.3,
          marginTop: Spacing.md,
-         marginBottom: 6,
+         marginBottom: 4,
          marginLeft: 2,
       },
       timelineCard: {
-         backgroundColor: Colors.card,
-         borderRadius: Radius.lg,
-         borderWidth: StyleSheet.hairlineWidth,
-         borderColor: Colors.cardBorder,
-         paddingHorizontal: Spacing.md,
-         paddingTop: Spacing.md,
-         paddingBottom: Spacing.xs,
+         ...lumaCardStyle(Colors),
+         paddingHorizontal: Spacing.md + 2,
+         paddingTop: Spacing.md + 2,
+         paddingBottom: Spacing.sm,
+         marginTop: Spacing.md,
       },
-      timeline: {
-         paddingTop: 0,
+      timelineHeader: {
+         flexDirection: "row",
+         alignItems: "center",
+         justifyContent: "space-between",
+         marginBottom: Spacing.md + 2,
+      },
+      timelineHeaderTitle: {
+         fontSize: 20,
+         fontWeight: "700",
+         color: Colors.textPrimary,
+         letterSpacing: -0.2,
+      },
+      timelineHeaderAction: {
+         fontSize: 14,
+         fontWeight: "500",
+         color: Colors.textMuted,
       },
       timelineEntry: {
          flexDirection: "row",
          gap: 14,
       },
       timelineRail: {
-         width: 28,
+         width: 14,
          alignItems: "center",
+         paddingTop: 4,
       },
       timelineNode: {
          width: 14,
          height: 14,
          borderRadius: 7,
          borderWidth: 2,
-         borderColor: Colors.cardBorder,
-         backgroundColor: Colors.bg,
-         zIndex: 1,
-      },
-      timelineNodeActive: {
-         width: 22,
-         height: 22,
-         borderRadius: 11,
+         backgroundColor: Colors.card,
          alignItems: "center",
          justifyContent: "center",
          zIndex: 1,
       },
+      timelineNodeDot: {
+         width: 6,
+         height: 6,
+         borderRadius: 3,
+      },
       timelineConnector: {
          width: 2,
          flex: 1,
-         backgroundColor: Colors.cardBorder,
-         marginVertical: 4,
-         minHeight: 28,
-      },
-      timelineMain: {
-         flex: 1,
-         minWidth: 0,
+         minHeight: 24,
+         marginVertical: 3,
+         borderRadius: 1,
       },
       timelineBody: {
+         flex: 1,
          minWidth: 0,
          paddingBottom: Spacing.lg,
          gap: 6,
       },
-      timelineBadgeRow: {
-         alignSelf: "flex-start",
-         marginTop: 6,
-         marginBottom: 2,
+      timelineBodyLast: {
+         paddingBottom: Spacing.sm,
       },
-      timelineBadge: {
+      timelineRow: {
          flexDirection: "row",
-         alignItems: "center",
-         paddingLeft: 10,
-         paddingRight: 8,
-         paddingVertical: 5,
-         borderRadius: Radius.full,
-         backgroundColor: Colors.elevated,
-         borderWidth: 1,
-         borderColor: Colors.cardBorder,
+         alignItems: "flex-start",
+         gap: Spacing.sm,
       },
-      timelineBadgeDivider: {
-         width: 1,
-         height: 14,
-         backgroundColor: Colors.cardBorder,
-         marginHorizontal: 8,
+      timelineText: {
+         flex: 1,
+         minWidth: 0,
+         gap: 2,
       },
-      timelineProofTap: {
-         flexDirection: "row",
-         alignItems: "center",
-         gap: 3,
-         paddingVertical: 2,
-         paddingHorizontal: 2,
-      },
-      timelineProofCount: {
-         fontSize: 11,
-         fontWeight: "700",
-         color: Colors.primary,
-      },
-      timelineTimestamp: {
-         fontSize: 11,
-         fontWeight: "600",
+      timelineKicker: {
+         fontSize: 12,
+         fontWeight: "500",
          color: Colors.textMuted,
-         letterSpacing: 0.5,
-         textTransform: "uppercase",
-         marginBottom: 4,
+         textTransform: "capitalize",
       },
-      timelineDescWrap: {
-         width: "100%",
-         marginTop: 8,
-         paddingRight: Spacing.md,
+      timelineTitle: {
+         fontSize: 15,
+         fontWeight: "700",
+         color: Colors.textPrimary,
+         letterSpacing: -0.2,
+      },
+      timelineWhen: {
+         alignItems: "flex-end",
+         gap: 2,
+      },
+      timelineTime: {
+         fontSize: 14,
+         fontWeight: "600",
+         color: Colors.textPrimary,
+         fontVariant: ["tabular-nums"],
+      },
+      timelineDay: {
+         fontSize: 12,
+         fontWeight: "500",
+         color: Colors.textMuted,
       },
       timelineDesc: {
          fontSize: 13,
          fontWeight: "400",
          color: Colors.textSecondary,
-         lineHeight: 20,
+         lineHeight: 19,
       },
-      timelineBadgeText: {
-         fontSize: 10,
-         fontWeight: "700",
-         letterSpacing: 0.6,
-         color: Colors.textSecondary,
+      timelineProofTap: {
+         flexDirection: "row",
+         alignItems: "center",
+         alignSelf: "flex-start",
+         gap: 5,
+         paddingVertical: 5,
+         paddingHorizontal: 10,
+         borderRadius: Radius.full,
+         backgroundColor: Colors.elevated,
+         marginTop: 2,
+      },
+      timelineProofCount: {
+         fontSize: 12,
+         fontWeight: "600",
+         color: Colors.textPrimary,
       },
       detailsGrid: {
          gap: Spacing.xs,
       },
       detailsWrap: {
-         gap: Spacing.md,
+         gap: Spacing.sm + 2,
+      },
+      factGrid: {
+         flexDirection: "row",
+         flexWrap: "wrap",
+         gap: Spacing.sm + 2,
+      },
+      factTile: {
+         ...lumaCardStyle(Colors),
+         flexGrow: 1,
+         flexBasis: "45%",
+         padding: 14,
+         gap: 2,
+      },
+      factTileWide: {
+         flexBasis: "100%",
+      },
+      factIcon: {
+         width: 30,
+         height: 30,
+         borderRadius: 15,
+         backgroundColor: Colors.primaryDim,
+         alignItems: "center",
+         justifyContent: "center",
+         marginBottom: 8,
+      },
+      factLabel: {
+         fontSize: 12,
+         fontWeight: "500",
+         color: Colors.textMuted,
+      },
+      factValue: {
+         fontSize: 16,
+         fontWeight: "700",
+         color: Colors.textPrimary,
+         letterSpacing: -0.2,
       },
       detailsCard: {
-         backgroundColor: Colors.card,
-         borderRadius: Radius.lg,
-         borderWidth: StyleSheet.hairlineWidth,
-         borderColor: Colors.cardBorder,
-         overflow: "hidden",
+         ...lumaCardStyle(Colors),
       },
       detailsDivider: {
          height: StyleSheet.hairlineWidth,
-         backgroundColor: Colors.cardBorder,
+         backgroundColor: Colors.separator,
       },
       detailsDividerInset: {
          height: StyleSheet.hairlineWidth,
-         backgroundColor: Colors.cardBorder,
-         marginLeft: Spacing.md,
-      },
-      packageRow: {
-         flexDirection: "row",
-         alignItems: "flex-start",
-         justifyContent: "space-between",
-         gap: Spacing.md,
-         paddingHorizontal: Spacing.md,
-         paddingVertical: 12,
-      },
-      packageRowLeft: {
-         flexDirection: "row",
-         alignItems: "center",
-         gap: 6,
-         width: 120,
-      },
-      packageRowLabel: {
-         fontSize: 13,
-         color: Colors.textMuted,
-         fontWeight: "500",
-      },
-      packageRowValue: {
-         flex: 1,
-         fontSize: 15,
-         color: Colors.textPrimary,
-         fontWeight: "500",
-         textAlign: "right",
-         letterSpacing: -0.1,
+         backgroundColor: Colors.separator,
+         marginLeft: Spacing.md + 44 + 12,
       },
       peopleRow: {
          flexDirection: "row",
          alignItems: "flex-start",
          gap: 12,
          paddingHorizontal: Spacing.md,
-         paddingVertical: 14,
+         paddingVertical: 16,
+      },
+      personAvatar: {
+         width: 44,
+         height: 44,
+         borderRadius: 22,
+         backgroundColor: Colors.elevated,
+         alignItems: "center",
+         justifyContent: "center",
+      },
+      personAvatarText: {
+         fontSize: 15,
+         fontWeight: "700",
+         color: Colors.textPrimary,
       },
       peopleMain: {
          flex: 1,
          minWidth: 0,
-         gap: 2,
       },
       peopleRole: {
          fontSize: 12,
-         fontWeight: "600",
+         fontWeight: "500",
          color: Colors.textMuted,
-         letterSpacing: -0.08,
-         marginBottom: 2,
       },
       peopleName: {
          fontSize: 17,
-         fontWeight: "600",
+         fontWeight: "700",
          color: Colors.textPrimary,
-         letterSpacing: -0.2,
+         letterSpacing: -0.3,
+         marginTop: 1,
       },
-      peopleMeta: {
-         fontSize: 14,
-         fontWeight: "400",
-         color: Colors.textSecondary,
-         letterSpacing: -0.08,
+      personLines: {
+         marginTop: 8,
+         gap: 6,
+      },
+      personLine: {
+         flexDirection: "row",
+         alignItems: "flex-start",
+         gap: 8,
+      },
+      personLineIcon: {
          marginTop: 2,
       },
-      peopleAddress: {
-         fontSize: 13,
-         fontWeight: "400",
-         color: Colors.textMuted,
-         letterSpacing: -0.08,
-         marginTop: 4,
-         lineHeight: 18,
+      personLineText: {
+         flex: 1,
+         fontSize: 14,
+         lineHeight: 19,
+         color: Colors.textSecondary,
       },
       peopleActions: {
-         flexDirection: "row",
-         alignItems: "center",
          gap: 8,
-         paddingTop: 2,
       },
       peopleActionBtn: {
-         width: 36,
-         height: 36,
-         borderRadius: 18,
+         width: 38,
+         height: 38,
+         borderRadius: 19,
          alignItems: "center",
          justifyContent: "center",
-         backgroundColor: Colors.elevated,
-         borderWidth: StyleSheet.hairlineWidth,
-         borderColor: Colors.cardBorder,
+         backgroundColor: Colors.primaryDim,
       },
       peopleWhatsAppBtn: {
-         backgroundColor: "#25D366",
-         borderColor: "#25D366",
+         backgroundColor: "rgba(37,211,102,0.14)",
       },
       detailSection: {
          gap: Spacing.xs,
@@ -1000,10 +1052,8 @@ function makeStyles(Colors: AppColors) {
       detailRow: {
          flexDirection: "row",
          alignItems: "center",
-         backgroundColor: Colors.card,
-         borderRadius: Radius.md,
-         borderWidth: 1,
-         borderColor: Colors.cardBorder,
+         ...lumaCardStyle(Colors),
+         borderRadius: Radius.xl,
          paddingHorizontal: Spacing.md,
          paddingVertical: 10,
          gap: Spacing.sm,
@@ -1059,12 +1109,12 @@ function makeStyles(Colors: AppColors) {
          paddingVertical: 8,
          borderRadius: Radius.full,
          backgroundColor: Colors.card,
-         borderWidth: 1,
+         borderWidth: StyleSheet.hairlineWidth,
          borderColor: Colors.cardBorder,
       },
       selectorChipActive: {
-         backgroundColor: Colors.card,
-         borderColor: Colors.textMuted,
+         backgroundColor: Colors.primary,
+         borderColor: Colors.primary,
       },
       selectorChipText: {
          fontSize: 12,
@@ -1072,14 +1122,12 @@ function makeStyles(Colors: AppColors) {
          fontWeight: "600",
       },
       selectorChipTextActive: {
-         color: Colors.textPrimary,
+         color: Colors.primaryText,
          fontWeight: "700",
       },
       proofWrap: {
          marginTop: Spacing.lg,
          paddingTop: Spacing.lg,
-         borderTopWidth: 1,
-         borderTopColor: Colors.cardBorder,
          gap: Spacing.lg,
       },
       mapSection: {
@@ -1092,17 +1140,16 @@ function makeStyles(Colors: AppColors) {
          marginBottom: 4,
       },
       sectionTitle: {
-         fontSize: 14,
-         fontWeight: "800",
+         fontSize: 20,
+         fontWeight: "700",
          color: Colors.textPrimary,
-         textTransform: "uppercase",
-         letterSpacing: 0.5,
+         letterSpacing: -0.3,
       },
       mapContainer: {
          height: 300,
-         borderRadius: Radius.lg,
+         borderRadius: Radius.card,
          overflow: "hidden",
-         borderWidth: 1,
+         borderWidth: StyleSheet.hairlineWidth,
          borderColor: Colors.cardBorder,
          backgroundColor: "#000",
          position: "relative",
@@ -1167,11 +1214,9 @@ function makeStyles(Colors: AppColors) {
       photoThumbWrap: {
          width: (width - 48 - 12) / 2,
          aspectRatio: 3 / 4,
-         borderRadius: Radius.lg,
+         borderRadius: Radius.xl,
          overflow: "hidden",
          backgroundColor: Colors.card,
-         borderWidth: 1,
-         borderColor: Colors.cardBorder,
       },
       photoThumb: {
          width: "100%",

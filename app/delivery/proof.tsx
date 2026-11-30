@@ -337,7 +337,7 @@ export default function Proof() {
         <View style={styles.previewContainer}>
           <View style={[styles.topBar, { paddingTop: insets.top + 10 }]}>
             <TouchableOpacity
-              style={[styles.previewBackBtn, { backgroundColor: Colors.elevated, borderColor: Colors.cardBorder }]}
+              style={[styles.previewBackBtn, { backgroundColor: Colors.card, borderColor: Colors.cardBorder }]}
               onPress={() => {
                 if (router.canGoBack()) router.back();
                 else router.replace('/delivery');
@@ -394,7 +394,7 @@ export default function Proof() {
             <TouchableOpacity
               style={[
                 styles.saveBtn,
-                { backgroundColor: Colors.textPrimary },
+                { backgroundColor: Colors.primary },
                 photos.length === 0 && { opacity: 0.5 },
               ]}
               onPress={handleSave}
@@ -402,11 +402,11 @@ export default function Proof() {
               activeOpacity={0.85}
             >
               {isSaving ? (
-                <ActivityIndicator color={Colors.bg} />
+                <ActivityIndicator color={Colors.primaryText} />
               ) : (
                 <>
-                  <Ionicons name="checkmark-circle" size={20} color={Colors.bg} />
-                  <Text style={[styles.saveText, { color: Colors.bg }]}>Complete Delivery Stop</Text>
+                  <Ionicons name="checkmark-circle" size={20} color={Colors.primaryText} />
+                  <Text style={[styles.saveText, { color: Colors.primaryText }]}>Complete Delivery Stop</Text>
                 </>
               )}
             </TouchableOpacity>
@@ -444,17 +444,17 @@ function makeStyles(
   previewBackBtn: {
     width: 44,
     height: 44,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
   previewScroll: { paddingHorizontal: 20 },
   photoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 20 },
-  gridThumbWrap: { width: '31%', aspectRatio: 1, borderRadius: Radius.md, overflow: 'hidden' },
+  gridThumbWrap: { width: '31%', aspectRatio: 1, borderRadius: Radius.xl, overflow: 'hidden' },
   gridThumb: { width: '100%', height: '100%' },
   removePhotoBtn: { position: 'absolute', top: 4, right: 4, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(239, 68, 68, 0.8)', alignItems: 'center', justifyContent: 'center' },
-  addMoreBtn: { width: '31%', aspectRatio: 1, borderRadius: Radius.md, borderWidth: 1, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  addMoreBtn: { width: '31%', aspectRatio: 1, borderRadius: Radius.xl, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 4 },
   addMoreText: { fontSize: 10, fontWeight: '700' },
   bottomPanel: {
     position: 'absolute',

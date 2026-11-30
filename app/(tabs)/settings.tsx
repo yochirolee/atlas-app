@@ -10,7 +10,7 @@ import { useAppStore } from '../../stores/app-store';
 import { useTheme } from '../../hooks/useTheme';
 import { Spacing, Radius, AppColors } from '../../constants/theme';
 import { LumaSwitch } from '../../components/LumaSwitch';
-import { LumaCard, LumaMenuRow, LumaDivider } from '../../components/luma-ui';
+import { LumaMenuRow, LumaDivider, lumaCardStyle } from '../../components/luma-ui';
 import { clearAll, clearSynced } from '../../services/delivery-db';
 import { invalidateLocalParcelQueries } from '../../hooks/useParcels';
 import { localDeliveryKeys } from '../../hooks/useLocalDelivery';
@@ -111,16 +111,27 @@ export default function SettingsScreen() {
 
   const styles = makeStyles(Colors);
 
+  const group = (label: string, children: React.ReactNode, hint?: string): React.JSX.Element => (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>{label}</Text>
+      <View style={styles.groupCard}>{children}</View>
+      {hint ? <Text style={styles.sectionHint}>{hint}</Text> : null}
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
+        {router.canGoBack() ? (
+          <TouchableOpacity style={styles.backBtn} onPress={() => router.back()} accessibilityLabel="Back">
+            <Ionicons name="chevron-back" size={22} color={Colors.textPrimary} />
+          </TouchableOpacity>
+        ) : null}
         <Text style={styles.headerTitle}>Settings</Text>
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-
-        {/* User Summary */}
-        <TouchableOpacity style={styles.userSummary} onPress={() => router.push('/profile' as any)}>
+        <TouchableOpacity style={styles.userSummary} onPress={() => router.push('/profile' as any)} activeOpacity={0.85}>
           <View style={styles.avatarCircle}>
             <Text style={styles.avatarInitial}>
               {user?.name ? user.name.charAt(0).toUpperCase() : 'U'}
@@ -130,13 +141,16 @@ export default function SettingsScreen() {
             <Text style={styles.userName}>{user?.name || 'User Profile'}</Text>
             <Text style={styles.userEmail}>{user?.email || 'View your details'}</Text>
           </View>
-          <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
+          <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
         </TouchableOpacity>
 
-        {/* Preferences */}
-        <View style={styles.section}>
-          <LumaCard title="Preferences" subtitle="Manage your account settings and preferences.">
+        {group(
+          'Preferences',
+          <>
             <View style={styles.prefRow}>
+              <View style={[styles.iconWell, { backgroundColor: Colors.elevated }]}>
+                <Ionicons name={isDarkMode ? 'moon' : 'sunny'} size={18} color={Colors.textPrimary} />
+              </View>
               <View style={styles.prefRowText}>
                 <Text style={styles.prefLabel}>Dark mode</Text>
                 <Text style={styles.prefDescription}>
@@ -145,42 +159,42 @@ export default function SettingsScreen() {
               </View>
               <LumaSwitch value={isDarkMode} onValueChange={toggleTheme} />
             </View>
-            <LumaDivider />
+            <LumaDivider inset />
             <LumaMenuRow
               icon="notifications-outline"
               title="Notifications"
-              description="Receive alerts about deliveries"
-              onPress={() => {}}
+              description="Dispatch alerts — manage in system settings"
+              onPress={() => { void Linking.openSettings(); }}
               nested={false}
             />
-          </LumaCard>
-        </View>
+          </>,
+        )}
 
-        {/* Support & Privacy */}
-        <View style={styles.section}>
-          <LumaCard title="Support & Privacy" subtitle="Help and legal information.">
+        {group(
+          'Support & Privacy',
+          <>
             <LumaMenuRow
-              icon="shield-checkmark"
+              icon="shield-checkmark-outline"
               title="Privacy Policy"
               description="How we handle your data"
               onPress={handlePrivacyPolicy}
               trailing={<Ionicons name="open-outline" size={18} color={Colors.textMuted} />}
+              nested={false}
             />
+            <LumaDivider inset />
             <LumaMenuRow
-              icon="help-circle"
+              icon="help-circle-outline"
               title="Help Center"
               description="FAQs and contact support"
               onPress={() => {}}
+              nested={false}
             />
-          </LumaCard>
-        </View>
+          </>,
+        )}
 
-        {/* Local delivery data */}
-        <View style={styles.section}>
-          <LumaCard
-            title="Local delivery data"
-            subtitle="Clears offline scans and proof on this device only. Server records stay intact."
-          >
+        {group(
+          'Local delivery data',
+          <>
             <LumaMenuRow
               icon="checkmark-done-outline"
               title="Clear synced"
@@ -190,7 +204,9 @@ export default function SettingsScreen() {
               iconColor={Colors.amber}
               showChevron={false}
               disabled={isClearing}
+              nested={false}
             />
+            <LumaDivider inset />
             <LumaMenuRow
               icon="refresh-outline"
               title={isClearing ? 'Clearing…' : 'Reset local database'}
@@ -201,15 +217,17 @@ export default function SettingsScreen() {
               titleColor={Colors.red}
               showChevron={false}
               disabled={isClearing}
+              nested={false}
             />
-          </LumaCard>
-        </View>
+          </>,
+          'Clears offline scans and proof on this device only. Server records stay intact.',
+        )}
 
-        {/* Account */}
-        <View style={styles.section}>
-          <LumaCard title="Account">
+        {group(
+          'Account',
+          <>
             <LumaMenuRow
-              icon="log-out"
+              icon="log-out-outline"
               title={logoutMutation.isPending ? 'Logging out…' : 'Log Out'}
               description="Sign out of this device"
               onPress={handleLogout}
@@ -218,8 +236,9 @@ export default function SettingsScreen() {
               titleColor={Colors.red}
               showChevron={false}
               disabled={logoutMutation.isPending}
+              nested={false}
             />
-            <LumaDivider />
+            <LumaDivider inset />
             <LumaMenuRow
               icon="trash-outline"
               title={deleteAccountMutation.isPending ? 'Deleting…' : 'Delete Account'}
@@ -230,10 +249,10 @@ export default function SettingsScreen() {
               titleColor={Colors.red}
               showChevron={false}
               disabled={deleteAccountMutation.isPending}
+              nested={false}
             />
-          </LumaCard>
-        </View>
-
+          </>,
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -241,167 +260,73 @@ export default function SettingsScreen() {
 
 function makeStyles(Colors: AppColors) {
   return StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: Colors.bg,
-    },
-    scrollContent: {
-      paddingBottom: 40,
-    },
+    container: { flex: 1, backgroundColor: Colors.bg },
+    scrollContent: { paddingBottom: 48 },
     header: {
-      paddingHorizontal: Spacing.md,
-      paddingVertical: Spacing.md,
-    },
-    headerTitle: {
-      fontSize: 28,
-      fontWeight: '700',
-      letterSpacing: -0.5,
-      color: Colors.textPrimary,
-    },
-    userSummary: {
       flexDirection: 'row',
       alignItems: 'center',
-      padding: 20,
+      gap: 8,
+      paddingHorizontal: Spacing.md,
+      paddingTop: Spacing.sm,
+      paddingBottom: Spacing.md,
+    },
+    backBtn: {
+      ...lumaCardStyle(Colors),
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    headerTitle: { fontSize: 32, fontWeight: '800', letterSpacing: -0.7, color: Colors.textPrimary },
+    userSummary: {
+      ...lumaCardStyle(Colors),
+      flexDirection: 'row',
+      alignItems: 'center',
+      padding: 16,
       marginHorizontal: Spacing.md,
-      backgroundColor: Colors.card,
-      borderRadius: Radius.card,
-      borderWidth: 1,
-      borderColor: Colors.cardBorder,
-      marginTop: 8,
+      marginTop: 4,
     },
     avatarCircle: {
       width: 56,
       height: 56,
       borderRadius: 28,
-      backgroundColor: Colors.cyanDim,
+      backgroundColor: Colors.primary,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    avatarInitial: {
-      fontSize: 24,
-      fontWeight: '700',
-      color: Colors.cyan,
-    },
-    userSummaryText: {
-      flex: 1,
-      marginLeft: 16,
-    },
-    userName: {
-      fontSize: 17,
-      fontWeight: '700',
-      color: Colors.textPrimary,
-    },
-    userEmail: {
-      fontSize: 13,
-      color: Colors.textMuted,
-      marginTop: 2,
-    },
-    section: {
-      marginTop: 24,
-      paddingHorizontal: Spacing.md,
-    },
+    avatarInitial: { fontSize: 22, fontWeight: '700', color: Colors.primaryText },
+    userSummaryText: { flex: 1, marginLeft: 14 },
+    userName: { fontSize: 17, fontWeight: '700', color: Colors.textPrimary, letterSpacing: -0.2 },
+    userEmail: { fontSize: 13, color: Colors.textMuted, marginTop: 2 },
+    section: { marginTop: 28, paddingHorizontal: Spacing.md },
     sectionTitle: {
-      fontSize: 11,
-      fontWeight: '700',
+      fontSize: 13,
+      fontWeight: '600',
       marginBottom: 8,
       textTransform: 'uppercase',
-      letterSpacing: 1.2,
+      letterSpacing: 0.4,
       color: Colors.textMuted,
-      marginLeft: 4,
+      marginLeft: 16,
     },
     sectionHint: {
       fontSize: 12,
       color: Colors.textMuted,
-      marginBottom: 10,
-      marginLeft: 4,
+      marginTop: 8,
+      marginHorizontal: 16,
       lineHeight: 17,
     },
-    prefsCard: {
-      backgroundColor: Colors.card,
-      borderRadius: Radius.card,
-      borderWidth: 1,
-      borderColor: Colors.cardBorder,
-      padding: 20,
-    },
-    prefsTitle: {
-      fontSize: 17,
-      fontWeight: '700',
-      color: Colors.textPrimary,
-      marginBottom: 4,
-    },
-    prefsSubtitle: {
-      fontSize: 13,
-      color: Colors.textMuted,
-      lineHeight: 18,
-      marginBottom: 16,
-    },
-    prefRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 12,
-      paddingVertical: 10,
-    },
-    prefRowText: {
-      flex: 1,
-    },
-    prefLabel: {
-      fontSize: 15,
-      fontWeight: '600',
-      color: Colors.textPrimary,
-    },
-    prefDescription: {
-      fontSize: 13,
-      color: Colors.textMuted,
-      marginTop: 2,
-      lineHeight: 18,
-    },
-    prefDivider: {
-      height: 1,
-      backgroundColor: Colors.cardBorder,
-    },
-    cardItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      padding: 14,
-      borderRadius: Radius.lg,
-      backgroundColor: Colors.card,
-      marginBottom: 8,
-      borderWidth: 1,
-      borderColor: Colors.cardBorder,
-    },
-    cardIconWrap: {
+    groupCard: { ...lumaCardStyle(Colors), paddingHorizontal: 16, paddingVertical: 4 },
+    iconWell: {
       width: 40,
       height: 40,
-      borderRadius: Radius.sm,
+      borderRadius: Radius.md,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: Colors.elevated,
     },
-    cardItemText: {
-      flex: 1,
-      fontSize: 15,
-      fontWeight: '500',
-      marginLeft: 12,
-      color: Colors.textPrimary,
-    },
-    themeTextWrap: {
-      flex: 1,
-      marginLeft: 12,
-    },
-    themeSubText: {
-      fontSize: 12,
-      color: Colors.textMuted,
-      marginTop: 1,
-    },
-    logoutItem: {
-      marginTop: 0,
-    },
-    logoutIconWrap: {
-      backgroundColor: Colors.redDim,
-    },
-    logoutText: {
-      color: Colors.red,
-    },
+    prefRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+    prefRowText: { flex: 1 },
+    prefLabel: { fontSize: 15, fontWeight: '600', color: Colors.textPrimary },
+    prefDescription: { fontSize: 13, color: Colors.textMuted, marginTop: 2, lineHeight: 18 },
   });
 }

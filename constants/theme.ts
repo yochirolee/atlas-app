@@ -1,99 +1,95 @@
 /**
- * Luma Design System — shadcn base-luma parity (OKLCH → hex)
- * Visual reference: neutral dark bg, elevated cards, white primary CTA, soft radii.
+ * Atlas Design System — Apple-style grouped surfaces with a blue accent.
  *
- * Web token          → Mobile field
- * --background       → bg
- * --card             → card / surface
- * --border           → cardBorder
- * --primary          → primary (white btn dark / black btn light)
- * --primary-fg       → primaryText
- * --secondary        → elevated / chipBg
- * --muted-fg         → textMuted
- * --foreground       → textPrimary
- * --destructive      → red
- * --success          → green
- * --warning          → amber
- * --info             → cyan
- * --management       → purple
- * --input            → input
- * --popover          → popover
+ * Light: soft gray canvas (#F2F2F7) + pure white cards, separated by a whisper shadow.
+ * Dark:  true black canvas + #1C1C1E cards, separated by surface contrast.
+ *
+ * Token          → Usage
+ * bg             → screen canvas
+ * card / surface → grouped cards, sheets
+ * elevated       → nested fills inside cards (chips, inputs, icon wells)
+ * primary        → accent: CTAs, active tabs, toggles, links, timeline nodes
+ * primaryText    → labels/icons ON primary
+ * primaryDim     → tinted accent fill (soft buttons, icon wells, selected rows)
+ * green/amber/red/purple → package status semantics only (never the accent)
  */
 
-// ─── Dark Theme (.dark) ──────────────────────────────────────────────────────
+// ─── Dark Theme ──────────────────────────────────────────────────────────────
 export const DarkColors = {
   // Core surfaces
-  bg: '#0A0A0A',
-  surface: '#171717',
-  card: '#171717',
-  cardBorder: 'rgba(255,255,255,0.10)',
-  elevated: '#262626',
-  popover: '#171717',
-  input: 'rgba(255,255,255,0.15)',
+  bg: '#000000',
+  surface: '#1C1C1E',
+  card: '#1C1C1E',
+  cardBorder: 'rgba(255,255,255,0.07)',
+  separator: 'rgba(84,84,88,0.55)',
+  elevated: '#2C2C2E',
+  popover: '#1C1C1E',
+  input: '#2C2C2E',
 
-  // Primary — inverted in dark (light button on dark bg). Use primaryText for labels/icons ON primary.
-  primary: '#FAFAFA',
-  primaryText: '#171717',
-  secondary: '#262626',
-  secondaryText: '#FAFAFA',
+  // Accent
+  primary: '#0A84FF',
+  primaryText: '#FFFFFF',
+  primaryDim: 'rgba(10,132,255,0.18)',
+  secondary: '#2C2C2E',
+  secondaryText: '#FFFFFF',
 
   // Interactive states
-  chipBg: '#262626',
-  hoverGray: '#262626',
-  hoverLight: '#171717',
+  chipBg: '#2C2C2E',
+  hoverGray: '#2C2C2E',
+  hoverLight: '#1C1C1E',
 
   // Semantic status colors
-  green: '#00A63E',
-  greenDim: 'rgba(0,166,62,0.15)',
-  amber: '#FD9A00',
-  amberDim: 'rgba(253,154,0,0.15)',
-  red: '#FF6467',
-  redDim: 'rgba(255,100,103,0.15)',
-  purple: '#C27AFF',
-  purpleDim: 'rgba(194,122,255,0.15)',
+  green: '#30D158',
+  greenDim: 'rgba(48,209,88,0.16)',
+  amber: '#FF9F0A',
+  amberDim: 'rgba(255,159,10,0.16)',
+  red: '#FF453A',
+  redDim: 'rgba(255,69,58,0.16)',
+  purple: '#BF5AF2',
+  purpleDim: 'rgba(191,90,242,0.16)',
 
   // Text hierarchy
-  textPrimary: '#FAFAFA',
-  textSecondary: '#D4D4D4',
-  textMuted: '#A3A3A3',
+  textPrimary: '#FFFFFF',
+  textSecondary: '#D1D1D6',
+  textMuted: '#8E8E93',
 
   // Tab bar
-  tabBar: '#0A0A0A',
-  tabBarBorder: 'rgba(255,255,255,0.10)',
+  tabBar: '#121214',
+  tabBarBorder: 'rgba(255,255,255,0.08)',
 
-  // Shadows — Luma is mostly flat; borders do the layering
-  shadowColor: 'rgba(0,0,0,0.25)',
+  shadowColor: 'rgba(0,0,0,0.4)',
 
-  // Switch (shadcn Luma: inverted thumb when ON)
-  switchTrackOff: '#262626',
-  switchTrackOn: '#FAFAFA',
-  switchThumbOff: '#FAFAFA',
-  switchThumbOn: '#171717',
+  // Switch — iOS style: accent track, white thumb
+  switchTrackOff: '#39393D',
+  switchTrackOn: '#0A84FF',
+  switchThumbOff: '#FFFFFF',
+  switchThumbOn: '#FFFFFF',
 
-  // Legacy aliases (info blue)
-  cyan: '#51A2FF',
-  cyanLight: '#7AB8FF',
-  cyanDim: 'rgba(81,162,255,0.12)',
-  cyanBorder: 'rgba(81,162,255,0.25)',
+  // Info (aligned with accent)
+  cyan: '#64D2FF',
+  cyanLight: '#8ADDFF',
+  cyanDim: 'rgba(100,210,255,0.14)',
+  cyanBorder: 'rgba(100,210,255,0.28)',
 };
 
-// ─── Light Theme (:root) ─────────────────────────────────────────────────────
-// Apple-style grouped surfaces: soft gray canvas + pure white cards.
-export const LightColors = {
+// ─── Light Theme ─────────────────────────────────────────────────────────────
+export const LightColors: AppColors = {
   // Core surfaces
   bg: '#F2F2F7',
   surface: '#F2F2F7',
   card: '#FFFFFF',
-  cardBorder: 'rgba(0,0,0,0.06)',
-  elevated: '#EBEBF0',
+  cardBorder: 'rgba(0,0,0,0.05)',
+  separator: 'rgba(60,60,67,0.16)',
+  elevated: '#F2F2F7',
   popover: '#FFFFFF',
-  input: '#E5E5EA',
+  input: '#F2F2F7',
 
-  // Primary — near-black neutral
-  primary: '#171717',
-  primaryText: '#FAFAFA',
+  // Accent
+  primary: '#007AFF',
+  primaryText: '#FFFFFF',
+  primaryDim: 'rgba(0,122,255,0.10)',
   secondary: '#EBEBF0',
-  secondaryText: '#171717',
+  secondaryText: '#0A0A0A',
 
   // Interactive states
   chipBg: '#EBEBF0',
@@ -101,38 +97,37 @@ export const LightColors = {
   hoverLight: '#FFFFFF',
 
   // Semantic status colors
-  green: '#008236',
-  greenDim: 'rgba(0,130,54,0.12)',
-  amber: '#E17100',
-  amberDim: 'rgba(225,113,0,0.12)',
-  red: '#E7000B',
-  redDim: 'rgba(231,0,11,0.12)',
-  purple: '#8200DB',
-  purpleDim: 'rgba(130,0,219,0.12)',
+  green: '#248A3D',
+  greenDim: 'rgba(36,138,61,0.12)',
+  amber: '#C93400',
+  amberDim: 'rgba(201,52,0,0.10)',
+  red: '#D70015',
+  redDim: 'rgba(215,0,21,0.10)',
+  purple: '#8944AB',
+  purpleDim: 'rgba(137,68,171,0.12)',
 
   // Text hierarchy
   textPrimary: '#0A0A0A',
-  textSecondary: '#525252',
-  textMuted: '#737373',
+  textSecondary: '#3C3C43',
+  textMuted: '#8A8A8E',
 
   // Tab bar
   tabBar: '#FFFFFF',
-  tabBarBorder: 'rgba(0,0,0,0.08)',
+  tabBarBorder: 'rgba(0,0,0,0.06)',
 
-  // Shadows — light separation; bg/card contrast does most of the work
-  shadowColor: 'rgba(0,0,0,0.05)',
+  shadowColor: 'rgba(0,0,0,0.06)',
 
   // Switch
-  switchTrackOff: '#E5E5EA',
-  switchTrackOn: '#171717',
+  switchTrackOff: '#E9E9EA',
+  switchTrackOn: '#007AFF',
   switchThumbOff: '#FFFFFF',
-  switchThumbOn: '#FAFAFA',
+  switchThumbOn: '#FFFFFF',
 
-  // Legacy aliases (info blue)
-  cyan: '#1447E6',
-  cyanLight: '#3B6FF0',
-  cyanDim: 'rgba(20,71,230,0.08)',
-  cyanBorder: 'rgba(20,71,230,0.20)',
+  // Info
+  cyan: '#0071A4',
+  cyanLight: '#32ADE6',
+  cyanDim: 'rgba(0,113,164,0.10)',
+  cyanBorder: 'rgba(0,113,164,0.22)',
 };
 
 // Default static export for files that haven't migrated to useTheme() yet
@@ -152,19 +147,18 @@ export const Spacing = {
   xxl: 48,
 };
 
-/** Luma radii — base 10px + scaled 2xl/3xl/4xl from globals.css */
 export const Radius = {
   sm: 6,
-  md: 8,
-  lg: 10,
-  xl: 14,
-  '2xl': 18,
-  '3xl': 22,
-  '4xl': 26,
-  /** Default for cards/panels (reference uses soft large corners) */
-  card: 18,
-  /** Shared by text fields + primary buttons so controls feel one family */
-  control: 18,
+  md: 10,
+  lg: 12,
+  xl: 16,
+  '2xl': 20,
+  '3xl': 24,
+  '4xl': 28,
+  /** Grouped cards / panels */
+  card: 22,
+  /** Text fields + primary buttons share one radius family */
+  control: 14,
   pill: 999,
   full: 9999,
 };
@@ -172,17 +166,17 @@ export const Radius = {
 export const Shadows = {
   card: {
     shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
     elevation: 1,
   },
   elevated: {
     shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 2,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    elevation: 3,
   },
   subtle: {
     shadowColor: '#000000',

@@ -11,6 +11,9 @@ interface AppState {
   user: any | null;
   agency: any | null;
   isDarkMode: boolean;
+  /** ISO timestamp of the newest notification the user has seen in the inbox. */
+  notificationsSeenAt: string | null;
+  setNotificationsSeenAt: (value: string) => void;
   setSession: (session: Session | null) => void;
   setUser: (user: any) => void;
   setAgency: (agency: any) => void;
@@ -26,6 +29,8 @@ export const useAppStore = create<AppState>()(
       user: null,
       agency: null,
       isDarkMode: true,
+      notificationsSeenAt: null,
+      setNotificationsSeenAt: (value) => set({ notificationsSeenAt: value }),
       setSession: (session) => set({ session }),
       setUser: (user) => set({ user }),
       setAgency: (agency) => set({ agency }),

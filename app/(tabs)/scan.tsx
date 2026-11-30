@@ -161,7 +161,7 @@ function ScanResult({ tracking, onScanAgain }: { tracking: TrackingResponse; onS
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.resultScanAgain} onPress={onScanAgain} activeOpacity={0.7}>
-               <Ionicons name="scan-outline" size={18} color={Colors.textSecondary} />
+               <Ionicons name="scan-outline" size={18} color={Colors.primary} />
                <Text style={styles.resultScanAgainText}>Scan another</Text>
             </TouchableOpacity>
          </View>
@@ -563,10 +563,11 @@ function makeChromeStyles(C: AppColors, chrome: ReturnType<typeof useScannerChro
 function makeModalStyles(C: any) {
    return StyleSheet.create({
       modalSheet: {
-         borderTopLeftRadius: 16,
-         borderTopRightRadius: 16,
-         padding: Spacing.xl,
-         backgroundColor: C.bg,
+         borderTopLeftRadius: 28,
+         borderTopRightRadius: 28,
+         padding: Spacing.lg,
+         paddingTop: 12,
+         backgroundColor: C.card,
       },
       modalHandle: {
          width: 40,
@@ -574,7 +575,7 @@ function makeModalStyles(C: any) {
          borderRadius: 3,
          alignSelf: "center",
          marginBottom: 24,
-         backgroundColor: C.cardBorder,
+         backgroundColor: C.separator,
       },
       modalHeader: { alignItems: "center", marginBottom: 28 },
       modalIconWrap: {
@@ -584,7 +585,7 @@ function makeModalStyles(C: any) {
          alignItems: "center",
          justifyContent: "center",
          marginBottom: 14,
-         backgroundColor: C.cyanDim,
+         backgroundColor: C.primaryDim,
       },
       modalTitle: { fontSize: 24, fontWeight: "700", letterSpacing: -0.5, color: C.textPrimary },
       modalSub: { fontSize: 14, marginTop: 6, color: C.textSecondary },
@@ -593,9 +594,7 @@ function makeModalStyles(C: any) {
          alignItems: "center",
          borderRadius: Radius.control,
          paddingHorizontal: 16,
-         height: 56,
-         borderWidth: 1,
-         borderColor: C.cardBorder,
+         height: 54,
          backgroundColor: C.elevated,
          gap: 12,
          marginBottom: 20,
@@ -618,7 +617,7 @@ function makeModalStyles(C: any) {
       resultOverlay: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", zIndex: 20 },
       resultContent: { width: "100%", paddingHorizontal: Spacing.md },
       resultCard: {
-         borderRadius: Radius.lg,
+         borderRadius: Radius.card + 4,
          padding: Spacing.md,
          gap: Spacing.sm,
          backgroundColor: C.bg,
@@ -650,7 +649,7 @@ function makeModalStyles(C: any) {
          alignItems: "flex-start",
          gap: 14,
          backgroundColor: C.card,
-         borderRadius: Radius.lg,
+         borderRadius: Radius.xl + 2,
          borderWidth: StyleSheet.hairlineWidth,
          borderColor: C.cardBorder,
          padding: Spacing.md,
@@ -687,18 +686,18 @@ function makeModalStyles(C: any) {
       },
       resultDetails: {
          backgroundColor: C.card,
-         borderRadius: Radius.lg,
+         borderRadius: Radius.xl + 2,
          borderWidth: StyleSheet.hairlineWidth,
          borderColor: C.cardBorder,
          overflow: "hidden",
       },
       resultDivider: {
          height: StyleSheet.hairlineWidth,
-         backgroundColor: C.cardBorder,
+         backgroundColor: C.separator,
       },
       resultDividerInset: {
          height: StyleSheet.hairlineWidth,
-         backgroundColor: C.cardBorder,
+         backgroundColor: C.separator,
          marginLeft: Spacing.md,
       },
       resultPersonRow: {
@@ -770,7 +769,7 @@ function makeModalStyles(C: any) {
          paddingVertical: 14,
          backgroundColor: "transparent",
       },
-      resultScanAgainText: { fontSize: 14, fontWeight: "600", color: C.textSecondary },
+      resultScanAgainText: { fontSize: 15, fontWeight: "600", color: C.primary },
       resultViewBtn: {
          width: "100%",
          borderRadius: Radius.control,
@@ -793,7 +792,7 @@ function makeModalStyles(C: any) {
          alignItems: "center",
          justifyContent: "center",
          marginBottom: 8,
-         backgroundColor: C.elevated,
+         backgroundColor: C.primaryDim,
       },
       permTitle: { fontSize: 24, fontWeight: "700", color: C.textPrimary },
       permSub: { fontSize: 15, textAlign: "center", lineHeight: 24, color: C.textSecondary },

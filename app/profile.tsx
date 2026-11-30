@@ -6,6 +6,7 @@ import { useAppStore } from '../stores/app-store';
 import { useRouter } from 'expo-router';
 import { Spacing, Radius, Shadows, AppColors } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
+import { LumaScreenHeader, lumaCardStyle } from '../components/luma-ui';
 
 export default function ProfileScreen() {
   const { user, agency } = useAppStore();
@@ -15,13 +16,7 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>User Profile</Text>
-        <View style={{ width: 44 }} />
-      </View>
+      <LumaScreenHeader title="Profile" onBack={() => router.back()} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         
@@ -84,14 +79,17 @@ export default function ProfileScreen() {
         {/* Account Settings dummy options */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Actions</Text>
+          <View style={styles.card}>
           <TouchableOpacity style={styles.actionItem}>
             <Text style={styles.actionItemText}>Edit Profile</Text>
             <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
           </TouchableOpacity>
+          <View style={styles.actionDivider} />
           <TouchableOpacity style={styles.actionItem}>
             <Text style={styles.actionItemText}>Change Password</Text>
             <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
           </TouchableOpacity>
+          </View>
         </View>
 
       </ScrollView>
@@ -138,12 +136,12 @@ function makeStyles(Colors: AppColors) {
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
-    backgroundColor: Colors.elevated,
+    backgroundColor: Colors.primary,
   },
   avatarInitial: {
     fontSize: 40,
     fontWeight: '700',
-    color: Colors.textPrimary,
+    color: Colors.primaryText,
   },
   userName: {
     fontSize: 24,
@@ -161,18 +159,18 @@ function makeStyles(Colors: AppColors) {
     paddingHorizontal: Spacing.md,
   },
   sectionTitle: {
-    fontSize: 14,
-    fontWeight: '500',
-    marginBottom: 12,
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: 8,
+    marginLeft: 16,
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
     color: Colors.textMuted,
   },
   card: {
-    borderRadius: Radius.md,
-    padding: 20,
-    backgroundColor: Colors.card,
-    ...Shadows.card,
+    ...lumaCardStyle(Colors),
+    paddingHorizontal: 18,
+    paddingVertical: 16,
   },
   agencyHeaderRow: {
     flexDirection: 'row',
@@ -208,9 +206,9 @@ function makeStyles(Colors: AppColors) {
     color: Colors.textSecondary,
   },
   divider: {
-    height: 1,
+    height: StyleSheet.hairlineWidth,
     marginBottom: 16,
-    backgroundColor: Colors.cardBorder,
+    backgroundColor: Colors.separator,
   },
   infoRow: {
     flexDirection: 'row',
@@ -227,11 +225,11 @@ function makeStyles(Colors: AppColors) {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 16,
-    borderRadius: Radius.sm,
-    marginBottom: 8,
-    backgroundColor: Colors.card,
-    ...Shadows.subtle,
+    paddingVertical: 12,
+  },
+  actionDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: Colors.separator,
   },
   actionItemText: {
     fontSize: 16,

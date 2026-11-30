@@ -5,7 +5,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   TextInput,
-  StatusBar,
   FlatList,
   ActivityIndicator,
 } from 'react-native';
@@ -16,6 +15,7 @@ import { useTheme } from '../../../hooks/useTheme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useParcels, invalidateLocalParcelQueries } from '../../../hooks/useParcels';
 import { HistoryRow } from '../../../components/HistoryRow';
+import { lumaGroupedRowStyle, LumaGroupSeparator } from '../../../components/luma-ui';
 import { requestDeliverySync, subscribeSyncComplete } from '../../../services/delivery-sync';
 import { localDeliveryKeys } from '../../../hooks/useLocalDelivery';
 import { useQueryClient } from '@tanstack/react-query';
@@ -71,7 +71,6 @@ export default function History() {
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      <StatusBar barStyle="light-content" />
 
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
@@ -87,7 +86,7 @@ export default function History() {
         <Ionicons name="search" size={16} color={Colors.textMuted} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Buscar…"
+          placeholder="Search…"
           placeholderTextColor={Colors.textMuted}
           value={searchInput}
           onChangeText={setSearchInput}
@@ -117,15 +116,18 @@ export default function History() {
           onRefresh={handleRefresh}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.list, { paddingBottom: listBottomPadding }]}
-          renderItem={({ item }: { item: any }) => (
-            <HistoryRow
-              item={item}
-              type="parcel"
-              onPress={() => {
-                const hbl = item.tracking_number;
-                if (hbl) router.push({ pathname: '/history/[id]', params: { id: hbl } });
-              }}
-            />
+          ItemSeparatorComponent={() => <LumaGroupSeparator />}
+          renderItem={({ item, index }: { item: any; index: number }) => (
+            <View style={lumaGroupedRowStyle(Colors, index, parcels.length)}>
+              <HistoryRow
+                item={item}
+                type="parcel"
+                onPress={() => {
+                  const hbl = item.tracking_number;
+                  if (hbl) router.push({ pathname: '/history/[id]', params: { id: hbl } });
+                }}
+              />
+            </View>
           )}
           ListEmptyComponent={
             <View style={styles.empty}>
@@ -152,22 +154,22 @@ function makeStyles(C: AppColors) {
       alignItems: 'center',
       gap: Spacing.md,
     },
-    headerTitle: { fontSize: 26, fontWeight: '800', color: C.textPrimary, letterSpacing: -0.5 },
-    headerSub: { fontSize: 12, color: C.textMuted, marginTop: 3 },
+    headerTitle: { fontSize: 32, fontWeight: '800', color: C.textPrimary, letterSpacing: -0.7 },
+    headerSub: { fontSize: 13, color: C.textMuted, marginTop: 2 },
     searchWrap: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: Spacing.sm,
-      backgroundColor: C.elevated,
+      backgroundColor: C.card,
       borderRadius: Radius.control,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: C.cardBorder,
       marginHorizontal: Spacing.md,
       marginBottom: Spacing.sm,
-      paddingHorizontal: Spacing.md,
-      height: 52,
+      paddingHorizontal: 14,
+      height: 44,
     },
-    searchInput: { flex: 1, color: C.textPrimary, fontSize: 14, fontWeight: '500' },
+    searchInput: { flex: 1, color: C.textPrimary, fontSize: 16 },
     list: { paddingHorizontal: Spacing.md, paddingTop: 8 },
     empty: { alignItems: 'center', paddingTop: 80, gap: 8 },
     emptyIcon: {
@@ -175,8 +177,6 @@ function makeStyles(C: AppColors) {
       height: 72,
       borderRadius: 999,
       backgroundColor: C.card,
-      borderWidth: 1,
-      borderColor: C.cardBorder,
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: 4,

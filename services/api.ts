@@ -1056,6 +1056,42 @@ const api = {
          return response.data;
       },
    },
+   pushTokens: {
+      register: async (data: PushTokenRegistration): Promise<void> => {
+         await axiosInstance.post(`/push-tokens`, data);
+      },
+      unregister: async (token: string): Promise<void> => {
+         await axiosInstance.delete(`/push-tokens`, { data: { token } });
+      },
+   },
+   pushNotifications: {
+      list: async (page: number, limit: number): Promise<PushNotificationPage> => {
+         const response = await axiosInstance.get(`/push-notifications`, { params: { page, limit } });
+         return response.data;
+      },
+   },
 };
+
+export interface PushNotificationItem {
+   id: number;
+   kind: string;
+   dispatch_id: number | null;
+   title: string;
+   body: string | null;
+   data: Record<string, unknown> | null;
+   created_at: string;
+}
+
+export interface PushNotificationPage {
+   rows: PushNotificationItem[];
+   total: number;
+}
+
+export interface PushTokenRegistration {
+   token: string;
+   platform: "ios" | "android";
+   device_name?: string | null;
+   app_version?: string | null;
+}
 
 export default api;

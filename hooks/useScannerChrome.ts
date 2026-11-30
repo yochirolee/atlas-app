@@ -23,7 +23,7 @@ export function useScannerChrome(): {
     chromeFg: Colors.textPrimary,
     chromeMuted: Colors.textMuted,
     iconBtnBg: isDarkMode ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.06)",
-    panelBg: isDarkMode ? "rgba(255,255,255,0.08)" : Colors.elevated,
+    panelBg: isDarkMode ? "rgba(255,255,255,0.08)" : Colors.card,
     panelBorder: isDarkMode ? "rgba(255,255,255,0.12)" : Colors.cardBorder,
     containerBg: Colors.bg,
   };

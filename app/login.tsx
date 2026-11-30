@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { useLoginMutation } from '../hooks/useAuth';
 import { Spacing, Radius, AppColors } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
@@ -39,6 +40,9 @@ export default function LoginScreen() {
         style={styles.keyboardView}
       >
         <View style={styles.formContainer}>
+          <View style={styles.logo}>
+            <Ionicons name="cube" size={30} color={Colors.primaryText} />
+          </View>
           <Text style={styles.title}>Welcome to Atlas</Text>
           <Text style={styles.subtitle}>Sign in to your account</Text>
           
@@ -109,43 +113,55 @@ function makeStyles(Colors: AppColors) {
     justifyContent: 'center',
   },
   formContainer: {
-    paddingHorizontal: Spacing.xl,
+    paddingHorizontal: Spacing.lg,
+  },
+  logo: {
+    width: 64,
+    height: 64,
+    borderRadius: 18,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 24,
   },
   title: {
-    fontSize: 36,
-    fontWeight: '700',
+    fontSize: 32,
+    fontWeight: '800',
     color: Colors.textPrimary,
-    marginBottom: 8,
-    letterSpacing: -0.5,
+    marginBottom: 6,
+    letterSpacing: -0.7,
   },
   subtitle: {
     fontSize: 16,
-    color: Colors.textSecondary,
-    marginBottom: 40,
+    color: Colors.textMuted,
+    marginBottom: 36,
   },
   inputContainer: {
     marginBottom: 20,
   },
   label: {
-    fontSize: 14,
-    color: Colors.textSecondary,
+    fontSize: 13,
+    color: Colors.textMuted,
     marginBottom: 8,
-    fontWeight: '500',
+    marginLeft: 4,
+    fontWeight: '600',
   },
   input: {
     borderRadius: Radius.control,
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
     fontSize: 16,
     color: Colors.textPrimary,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: Colors.cardBorder,
-    backgroundColor: Colors.elevated,
+    backgroundColor: Colors.card,
   },
   inputError: {
-    borderColor: Colors.red || '#ef4444',
+    borderColor: Colors.red,
+    borderWidth: 1,
   },
   errorText: {
-    color: Colors.red || '#ef4444',
+    color: Colors.red,
     fontSize: 12,
     marginTop: 4,
     marginLeft: 4,
@@ -153,9 +169,9 @@ function makeStyles(Colors: AppColors) {
   button: {
     backgroundColor: Colors.primary,
     borderRadius: Radius.control,
-    padding: 16,
+    paddingVertical: 16,
     alignItems: 'center',
-    marginTop: 20,
+    marginTop: 16,
   },
   buttonDisabled: {
     opacity: 0.5,
@@ -163,7 +179,7 @@ function makeStyles(Colors: AppColors) {
   buttonText: {
     color: Colors.primaryText,
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
   },
 });
 }

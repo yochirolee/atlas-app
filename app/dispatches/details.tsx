@@ -5,7 +5,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   FlatList,
-  StatusBar,
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
@@ -17,7 +16,7 @@ import { Spacing, Radius, Shadows, AppColors } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
 import api from '../../services/api';
 import { useQuery } from '@tanstack/react-query';
-import { LumaListRow } from '../../components/luma-ui';
+import { LumaListRow, LumaScreenHeader, LumaStatusPill, LumaSectionHeader, LumaGroupSeparator, lumaGroupedRowStyle, lumaCardStyle } from '../../components/luma-ui';
 import { getStatusConfig, normalizeStatusKey } from '../../constants/status';
 
 export default function DispatchDetails() {
@@ -57,7 +56,7 @@ export default function DispatchDetails() {
 
   const statusColor = getStatusColor(dispatch?.status);
 
-  const renderParcel = ({ item }: { item: any }) => {
+  const renderParcel = ({ item, index }: { item: any; index: number }): React.JSX.Element => {
     const statusKey = normalizeStatusKey(item.status);
     const config = getStatusConfig(statusKey === 'DEFAULT' ? item.status : statusKey);
     const statusLabel = config.label || String(item.status || '').replace(/_/g, ' ') || 'Unknown';
@@ -70,6 +69,7 @@ export default function DispatchDetails() {
       : null;
 
     return (
+      <View style={lumaGroupedRowStyle(Colors, index, parcels.length)}>
       <LumaListRow
         title={item.tracking_number || 'Parcel'}
         subtitle={subtitle}
@@ -77,32 +77,20 @@ export default function DispatchDetails() {
         avatarTone="soft"
         avatarColor={config.color}
         avatarBackground={config.color + '18'}
-        titleAccessory={
-          <View style={[styles.rowBadge, { borderColor: Colors.cardBorder, backgroundColor: Colors.elevated }]}>
-            <View style={[styles.rowBadgeDot, { backgroundColor: config.color }]} />
-            <Text style={[styles.rowBadgeText, { color: Colors.textSecondary }]}>{statusLabel}</Text>
-          </View>
-        }
+        titleAccessory={<LumaStatusPill label={statusLabel} color={config.color} />}
         subtitleAccessory={
           dateLabel ? <Text style={[styles.dateText, { color: Colors.textMuted }]}>{dateLabel}</Text> : null
         }
         trailing={<Ionicons name="chevron-forward" size={22} color={Colors.textMuted} />}
       />
+      </View>
     );
   };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      <StatusBar barStyle="dark-content" />
 
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => goBackOr(router, '/dispatches')}>
-          <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Dispatch #{dispatchId}</Text>
-        <View style={{ width: 44 }} />
-      </View>
+      <LumaScreenHeader title={`Dispatch #${dispatchId}`} onBack={() => goBackOr(router, '/dispatches')} />
 
       {isLoading ? (
         <View style={styles.center}>
@@ -113,6 +101,7 @@ export default function DispatchDetails() {
           data={parcels}
           keyExtractor={(item) => item.id?.toString() || item.tracking_number}
           renderItem={renderParcel}
+          ItemSeparatorComponent={() => <LumaGroupSeparator />}
           contentContainerStyle={styles.listContent}
           refreshControl={
             <RefreshControl
@@ -164,7 +153,7 @@ export default function DispatchDetails() {
                 <InfoRow label="Last update" value={formatDate(dispatch?.updated_at)} styles={styles} />
               </View>
 
-              <Text style={styles.sectionTitle}>Parcels ({parcels.length})</Text>
+              <LumaSectionHeader title={`Parcels (${parcels.length})`} />
             </View>
           }
           ListEmptyComponent={
@@ -197,46 +186,33 @@ function InfoRow({ label, value, styles }: InfoRowProps) {
 function makeStyles(Colors: AppColors) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: Colors.bg },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: Spacing.md,
-      height: 56,
-    },
-    backBtn: { width: 44, height: 44, borderRadius: 999, backgroundColor: Colors.elevated, alignItems: 'center', justifyContent: 'center' },
-    headerTitle: { fontSize: 20, fontWeight: '700', color: Colors.textPrimary, letterSpacing: -0.5 },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-    listContent: { paddingHorizontal: Spacing.md, paddingTop: 4, paddingBottom: 40 },
+    listContent: { paddingHorizontal: Spacing.md, paddingTop: 8, paddingBottom: 48 },
 
     heroCard: {
-      backgroundColor: Colors.card,
-      borderRadius: Radius.md,
+      ...lumaCardStyle(Colors),
       padding: 24,
       alignItems: 'center',
       marginBottom: 12,
-      ...Shadows.subtle,
     },
     heroIconWrap: { width: 56, height: 56, borderRadius: 999, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
     statusBadge: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999 },
     statusBadgeText: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 },
     heroStatsRow: { flexDirection: 'row', alignItems: 'center', marginTop: 20, width: '100%' },
     heroStat: { flex: 1, alignItems: 'center' },
-    heroStatVal: { fontSize: 22, fontWeight: '900', color: Colors.textPrimary },
-    heroStatLab: { fontSize: 10, fontWeight: '700', color: Colors.textMuted, textTransform: 'uppercase', marginTop: 4 },
-    heroStatDivider: { width: 1, height: 32, backgroundColor: Colors.cardBorder },
+    heroStatVal: { fontSize: 24, fontWeight: '800', color: Colors.textPrimary, letterSpacing: -0.5 },
+    heroStatLab: { fontSize: 12, fontWeight: '500', color: Colors.textMuted, marginTop: 2 },
+    heroStatDivider: { width: StyleSheet.hairlineWidth, height: 32, backgroundColor: Colors.separator },
 
     infoCard: {
-      backgroundColor: Colors.card,
-      borderRadius: Radius.md,
+      ...lumaCardStyle(Colors),
       paddingHorizontal: 16,
-      marginBottom: 20,
-      ...Shadows.subtle,
+      marginBottom: 24,
     },
     infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14 },
-    infoLabel: { fontSize: 13, fontWeight: '600', color: Colors.textSecondary },
-    infoValue: { fontSize: 13, fontWeight: '700', color: Colors.textPrimary },
-    infoDivider: { height: 1, backgroundColor: Colors.cardBorder },
+    infoLabel: { fontSize: 15, fontWeight: '400', color: Colors.textMuted },
+    infoValue: { fontSize: 15, fontWeight: '600', color: Colors.textPrimary },
+    infoDivider: { height: StyleSheet.hairlineWidth, backgroundColor: Colors.separator },
 
     sectionTitle: { fontSize: 15, fontWeight: '800', color: Colors.textPrimary, marginBottom: 4, marginTop: 4 },
 
