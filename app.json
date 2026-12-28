@@ -16,7 +16,8 @@
         "NSLocationWhenInUseUsageDescription": "Atlas uses your location to record coordinates for package scans and proof of delivery.",
         "UIBackgroundModes": [
           "fetch",
-          "location"
+          "location",
+          "remote-notification"
         ],
         "BGTaskSchedulerPermittedIdentifiers": [
           "background-delivery-sync"

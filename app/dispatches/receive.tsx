@@ -41,7 +41,7 @@ import {
 } from "../../lib/dispatch-receive-draft";
 import { playScanError, playScanSuccess, preloadScanSounds } from "../../lib/scan-sounds";
 import { looksLikeTrackingHbl, invalidScannedHblMessage } from "../../lib/validate-hbl";
-import { LumaListRow } from "../../components/luma-ui";
+import { LumaListRow, LumaStatusPill } from "../../components/luma-ui";
 
 const { width } = Dimensions.get("window");
 const SCAN_SIZE = width * 0.7;
@@ -86,28 +86,18 @@ function classifyAgainstManifest(
    }
 
    const manifest = manifestByTracking.get(tn);
-   if (!hasParcelData(manifest)) {
-      return {
-         kind: "error",
-         expected: false,
-         error_reason: expectedSet.has(tn) ? "no_parcel_data" : "not_in_dispatch",
-      };
-   }
-
    const fields = fieldsFromManifest(manifest);
    const isExpected = expectedSet.has(tn);
-   if (!isExpected) {
-      return {
-         kind: "error",
-         expected: false,
-         error_reason: "not_in_dispatch",
-         ...fields,
-      };
+
+   // On the pre-dispatch / manifest: corroborate. Off-manifest extras are still receivable
+   // (the sending agency may have omitted them from the scan).
+   if (isExpected && !hasParcelData(manifest)) {
+      return { kind: "error", expected: true, error_reason: "no_parcel_data" };
    }
 
    return {
       kind: "valid",
-      expected: true,
+      expected: isExpected,
       ...fields,
    };
 }
@@ -314,7 +304,7 @@ export default function ReceiveScanner() {
                ...scan,
                kind: classified.kind,
                expected: classified.expected,
-               error_reason: classified.error_reason ?? scan.error_reason,
+               error_reason: classified.kind === "valid" ? undefined : classified.error_reason ?? scan.error_reason,
                // Never wipe enriched fields with undefined from a thin manifesto row
                description: classified.description || scan.description,
                weight: classified.weight || scan.weight,
@@ -509,7 +499,10 @@ export default function ReceiveScanner() {
          } else {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(console.error);
             void playScanSuccess();
-            showStatus(`Scanned: ${tn}`, "success");
+            showStatus(
+               classified.expected === false ? `Extra (not on manifest): ${tn}` : `Scanned: ${tn}`,
+               "success",
+            );
             flashSuccess();
             // Always enrich so weight fills even when manifesto omits it
             shouldEnrich = true;
@@ -539,15 +532,20 @@ export default function ReceiveScanner() {
    const handleSend = (): void => {
       if (validCount === 0 || receiveMutation.isPending) return;
       const numbers = validScans.map((s) => s.tracking_number);
+      const extraCount = validScans.filter((s) => s.expected === false).length;
       const weightPart = totalWeightLabel !== "—" ? ` (${totalWeightLabel} lbs)` : "";
+      const extraPart =
+         extraCount > 0
+            ? `\n${extraCount} extra parcel(s) not on the original manifest will also be received.`
+            : "";
       const errorPart =
          errorCount > 0 ? `\n${errorCount} unresolved scan(s) will not be sent.` : "";
 
       Alert.alert(
          "Confirm Reception",
          dispatchId != null
-            ? `Receive ${numbers.length} parcels${weightPart} for Dispatch #${dispatchId}?${errorPart}`
-            : `Receive ${numbers.length} scanned parcels${weightPart}?${errorPart}`,
+            ? `Receive ${numbers.length} parcels${weightPart} for Dispatch #${dispatchId}?${extraPart}${errorPart}`
+            : `Receive ${numbers.length} scanned parcels${weightPart}?${extraPart}${errorPart}`,
          [
             { text: "Cancel", style: "cancel" },
             { text: "Receive", onPress: () => receiveMutation.mutate(numbers) },
@@ -912,10 +910,15 @@ export default function ReceiveScanner() {
                                        </Text>
                                     ) : null
                                  }
-                                 icon="qr-code-outline"
+                                 icon={item.expected === false ? "add-circle-outline" : "qr-code-outline"}
                                  avatarTone="soft"
-                                 avatarColor={Colors.green}
-                                 avatarBackground={Colors.greenDim}
+                                 avatarColor={item.expected === false ? Colors.primary : Colors.green}
+                                 avatarBackground={item.expected === false ? Colors.primaryDim : Colors.greenDim}
+                                 titleAccessory={
+                                    item.expected === false ? (
+                                       <LumaStatusPill label="Extra" color={Colors.primary} />
+                                    ) : null
+                                 }
                                  trailing={
                                     <TouchableOpacity
                                        onPress={() => removeScanItem(item.tracking_number)}
